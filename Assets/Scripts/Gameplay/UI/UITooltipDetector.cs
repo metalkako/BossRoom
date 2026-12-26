@@ -72,6 +72,11 @@ namespace Unity.BossRoom.Gameplay.UI
 
         void Update()
         {
+            if (Application.isMobilePlatform)
+            {
+                return;
+            }
+
             if (m_PointerEnterTime != 0 && (Time.time - m_PointerEnterTime) > m_TooltipDelay)
             {
                 ShowTooltip();

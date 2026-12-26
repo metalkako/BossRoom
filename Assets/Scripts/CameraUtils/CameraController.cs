@@ -11,6 +11,10 @@ namespace Unity.BossRoom.CameraUtils
         void Start()
         {
             AttachCamera();
+            if (GetComponent<MobileCameraDrag>() == null)
+            {
+                gameObject.AddComponent<MobileCameraDrag>();
+            }
         }
 
         void AttachCamera()
