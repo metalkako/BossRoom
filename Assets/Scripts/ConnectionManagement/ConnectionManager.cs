@@ -74,7 +74,24 @@ namespace Unity.BossRoom.ConnectionManagement
         [Inject]
         ProfileManager m_ProfileManager;
 
-        public int MaxConnectedPlayers = 8;
+        public const int k_MaxPlayers = 4;
+
+        public int MaxConnectedPlayers = k_MaxPlayers;
+
+        /// <summary>
+        /// When true, connection approval refuses new players so matchmaking cannot add anyone mid-game.
+        /// </summary>
+        public bool IsLobbyLocked { get; private set; }
+
+        public void LockLobby()
+        {
+            IsLobbyLocked = true;
+        }
+
+        public void UnlockLobby()
+        {
+            IsLobbyLocked = false;
+        }
 
         internal readonly OfflineState m_Offline = new OfflineState();
         internal readonly ClientConnectingState m_ClientConnecting = new ClientConnectingState();
@@ -96,6 +113,9 @@ namespace Unity.BossRoom.ConnectionManagement
             {
                 m_Resolver.Inject(connectionState);
             }
+
+            MaxConnectedPlayers = k_MaxPlayers;
+            UnlockLobby();
 
             m_CurrentState = m_Offline;
 

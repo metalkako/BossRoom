@@ -387,6 +387,34 @@ namespace Unity.BossRoom.UnityServices.Sessions
             }
         }
 
+        /// <summary>
+        /// Locks the current session so matchmaking cannot add players after the match starts.
+        /// </summary>
+        public async Task<bool> TryLockSessionAsync()
+        {
+            if (CurrentUnitySession == null)
+            {
+                return true;
+            }
+
+            if (!m_LocalUser.IsHost)
+            {
+                Debug.LogError("Only the host can lock the session.");
+                return false;
+            }
+
+            try
+            {
+                await m_MultiplayerServicesInterface.LockSessionAsync(CurrentUnitySession);
+                return true;
+            }
+            catch (Exception e)
+            {
+                PublishError(e);
+                return false;
+            }
+        }
+
         public async void RemovePlayerFromSessionAsync(string uasId)
         {
             if (m_LocalUser.IsHost)

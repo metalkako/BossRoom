@@ -103,12 +103,31 @@ namespace Unity.BossRoom.Gameplay.GameState
         public event Action<ulong, int, bool> OnClientChangedSeat;
 
         /// <summary>
+        /// Server notification when the host asks to start the match.
+        /// </summary>
+        public event Action OnHostPressedPlay;
+
+        /// <summary>
         /// RPC to notify the server that a client has chosen a seat.
         /// </summary>
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
         public void ServerChangeSeatRpc(ulong clientId, int seatIdx, bool lockedIn)
         {
             OnClientChangedSeat?.Invoke(clientId, seatIdx, lockedIn);
+        }
+
+        /// <summary>
+        /// RPC to notify the server that the host wants to start the match.
+        /// </summary>
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+        public void ServerPlayRpc(RpcParams rpcParams = default)
+        {
+            if (rpcParams.Receive.SenderClientId != NetworkManager.ServerClientId)
+            {
+                return;
+            }
+
+            OnHostPressedPlay?.Invoke();
         }
     }
 }

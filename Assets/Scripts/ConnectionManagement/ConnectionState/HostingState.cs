@@ -147,6 +147,11 @@ namespace Unity.BossRoom.ConnectionManagement
 
         ConnectStatus GetConnectStatus(ConnectionPayload connectionPayload)
         {
+            if (m_ConnectionManager.IsLobbyLocked)
+            {
+                return ConnectStatus.ServerFull;
+            }
+
             if (m_ConnectionManager.NetworkManager.ConnectedClientsIds.Count >= m_ConnectionManager.MaxConnectedPlayers)
             {
                 return ConnectStatus.ServerFull;

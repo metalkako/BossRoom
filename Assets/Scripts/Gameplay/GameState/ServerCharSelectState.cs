@@ -3,6 +3,7 @@ using System.Collections;
 using Unity.BossRoom.ConnectionManagement;
 using Unity.BossRoom.Gameplay.GameplayObjects;
 using Unity.BossRoom.Infrastructure;
+using Unity.BossRoom.UnityServices.Sessions;
 using Unity.Multiplayer.Samples.BossRoom;
 using Unity.Multiplayer.Samples.Utilities;
 using Unity.Netcode;
@@ -27,6 +28,9 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         [Inject]
         ConnectionManager m_ConnectionManager;
+
+        [Inject]
+        MultiplayerServicesFacade m_MultiplayerServicesFacade;
 
         protected override void Awake()
         {
@@ -59,6 +63,11 @@ namespace Unity.BossRoom.Gameplay.GameState
             if (networkCharSelection.IsSessionClosed.Value)
             {
                 // The user tried to change their class after everything was locked in... too late! Discard this choice
+                return;
+            }
+
+            if (newSeatIdx >= m_ConnectionManager.MaxConnectedPlayers)
+            {
                 return;
             }
 
@@ -111,8 +120,6 @@ namespace Unity.BossRoom.Gameplay.GameState
                     }
                 }
             }
-
-            CloseSessionIfReady();
         }
 
         /// <summary>
@@ -128,38 +135,52 @@ namespace Unity.BossRoom.Gameplay.GameState
             return -1;
         }
 
-        /// <summary>
-        /// Looks through all our connections and sees if everyone has locked in their choice;
-        /// if so, we lock in the whole Session, save state, and begin the transition to gameplay
-        /// </summary>
-        void CloseSessionIfReady()
+        bool IsArcadeSession()
         {
-            foreach (NetworkCharSelection.SessionPlayerState playerInfo in networkCharSelection.sessionPlayers)
-            {
-                if (playerInfo.SeatState != NetworkCharSelection.SeatState.LockedIn)
-                    return; // nope, at least one player isn't locked in yet!
-            }
-
-            // everybody's ready at the same time! Lock it down!
-            networkCharSelection.IsSessionClosed.Value = true;
-
-            // remember our choices so the next scene can use the info
-            SaveSessionResults();
-
-            // Delay a few seconds to give the UI time to react, then switch scenes
-            m_WaitToEndSessionCoroutine = StartCoroutine(WaitToEndSession());
+            return m_MultiplayerServicesFacade.CurrentUnitySession == null;
         }
 
         /// <summary>
-        /// Cancels the process of closing the Session, so that if a new player joins, they are able to choose a character.
+        /// Arcade can start once the local player has locked in a character.
+        /// Multiplayer needs at least two players and every player locked in.
         /// </summary>
-        void CancelCloseSession()
+        bool CanStartMatch()
         {
-            if (m_WaitToEndSessionCoroutine != null)
+            if (networkCharSelection.sessionPlayers.Count == 0)
             {
-                StopCoroutine(m_WaitToEndSessionCoroutine);
+                return false;
             }
-            networkCharSelection.IsSessionClosed.Value = false;
+
+            foreach (NetworkCharSelection.SessionPlayerState playerInfo in networkCharSelection.sessionPlayers)
+            {
+                if (playerInfo.SeatState != NetworkCharSelection.SeatState.LockedIn)
+                {
+                    return false;
+                }
+            }
+
+            if (IsArcadeSession())
+            {
+                return true;
+            }
+
+            return networkCharSelection.sessionPlayers.Count >= 2;
+        }
+
+        async void OnHostPressedPlay()
+        {
+            if (networkCharSelection.IsSessionClosed.Value || !CanStartMatch())
+            {
+                return;
+            }
+
+            networkCharSelection.IsSessionClosed.Value = true;
+            m_ConnectionManager.LockLobby();
+
+            await m_MultiplayerServicesFacade.TryLockSessionAsync();
+
+            SaveSessionResults();
+            m_WaitToEndSessionCoroutine = StartCoroutine(WaitToEndSession());
         }
 
         void SaveSessionResults()
@@ -194,6 +215,7 @@ namespace Unity.BossRoom.Gameplay.GameState
             if (networkCharSelection)
             {
                 networkCharSelection.OnClientChangedSeat -= OnClientChangedSeat;
+                networkCharSelection.OnHostPressedPlay -= OnHostPressedPlay;
             }
         }
 
@@ -207,6 +229,7 @@ namespace Unity.BossRoom.Gameplay.GameState
             {
                 NetworkManager.Singleton.OnConnectionEvent += OnConnectionEvent;
                 networkCharSelection.OnClientChangedSeat += OnClientChangedSeat;
+                networkCharSelection.OnHostPressedPlay += OnHostPressedPlay;
 
                 NetworkManager.Singleton.SceneManager.OnSceneEvent += OnSceneEvent;
             }
@@ -250,10 +273,10 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         void SeatNewPlayer(ulong clientId)
         {
-            // If Session is closing and waiting to start the game, cancel to allow that new player to select a character
-            if (networkCharSelection.IsSessionClosed.Value)
+            if (networkCharSelection.IsSessionClosed.Value || m_ConnectionManager.IsLobbyLocked)
             {
-                CancelCloseSession();
+                NetworkManager.Singleton.DisconnectClient(clientId);
+                return;
             }
 
             SessionPlayerData? sessionPlayerData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(clientId);
@@ -288,12 +311,6 @@ namespace Unity.BossRoom.Gameplay.GameState
                         networkCharSelection.sessionPlayers.RemoveAt(i);
                         break;
                     }
-                }
-
-                if (!networkCharSelection.IsSessionClosed.Value)
-                {
-                    // If the Session is not already closing, close if the remaining players are all ready
-                    CloseSessionIfReady();
                 }
             }
         }

@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using Unity.BossRoom.Gameplay.UI;
 using TMPro;
 using Unity.BossRoom.ConnectionManagement;
+using Unity.BossRoom.UnityServices.Sessions;
 using Unity.Multiplayer.Samples.Utilities;
 using Unity.Netcode;
 using UnityEngine;
+using UnityEngine.UI;
 using VContainer;
 using Avatar = Unity.BossRoom.Gameplay.Configuration.Avatar;
 
@@ -41,9 +43,11 @@ namespace Unity.BossRoom.Gameplay.GameState
         [Tooltip("This is triggered when the player presses the \"Ready\" button")]
         string m_AnimationTriggerOnCharChosen = "BeginRevive";
 
+        const int k_VisibleSeats = 4;
+
         [Header("Session Seats")]
         [SerializeField]
-        [Tooltip("Collection of 8 portrait-boxes, one for each potential session member")]
+        [Tooltip("Collection of portrait-boxes, one for each potential session member")]
         List<UICharSelectPlayerSeat> m_PlayerSeats;
 
         [System.Serializable]
@@ -91,6 +95,8 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         int m_LastSeatSelected = -1;
         bool m_HasLocalPlayerLockedIn = false;
+        GameObject m_PlayButton;
+        TextMeshProUGUI m_PlayButtonText;
 
         GameObject m_CurrentCharacterGraphics;
 
@@ -116,6 +122,9 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         [Inject]
         ConnectionManager m_ConnectionManager;
+
+        [Inject]
+        MultiplayerServicesFacade m_MultiplayerServicesFacade;
 
         protected override void Awake()
         {
@@ -147,13 +156,16 @@ namespace Unity.BossRoom.Gameplay.GameState
         protected override void Start()
         {
             base.Start();
+            LimitVisibleSeats();
             for (int i = 0; i < m_PlayerSeats.Count; ++i)
             {
                 m_PlayerSeats[i].Initialize(i);
             }
 
+            EnsurePlayButton();
             ConfigureUIForSessionMode(SessionMode.ChooseSeat);
             UpdateCharacterSelection(NetworkCharSelection.SeatState.Inactive);
+            RefreshPlayButton();
         }
 
         void OnNetworkDespawn()
@@ -201,6 +213,7 @@ namespace Unity.BossRoom.Gameplay.GameState
         {
             UpdateSeats();
             UpdatePlayerCount();
+            RefreshPlayButton();
 
             // now let's find our local player in the list and update the character/info box appropriately
             int localPlayerIdx = -1;
@@ -303,7 +316,7 @@ namespace Unity.BossRoom.Gameplay.GameState
         }
 
         /// <summary>
-        /// Internal utility that sets the graphics for the eight session-seats (based on their current networked state)
+        /// Internal utility that sets the graphics for the session-seats (based on their current networked state)
         /// </summary>
         void UpdateSeats()
         {
@@ -314,7 +327,7 @@ namespace Unity.BossRoom.Gameplay.GameState
             NetworkCharSelection.SessionPlayerState[] curSeats = new NetworkCharSelection.SessionPlayerState[m_PlayerSeats.Count];
             foreach (NetworkCharSelection.SessionPlayerState playerState in m_NetworkCharSelection.sessionPlayers)
             {
-                if (playerState.SeatIdx == -1 || playerState.SeatState == NetworkCharSelection.SeatState.Inactive)
+                if (playerState.SeatIdx == -1 || playerState.SeatIdx >= curSeats.Length || playerState.SeatState == NetworkCharSelection.SeatState.Inactive)
                     continue; // this player isn't seated at all!
                 if (curSeats[playerState.SeatIdx].SeatState == NetworkCharSelection.SeatState.Inactive
                     || (curSeats[playerState.SeatIdx].SeatState == NetworkCharSelection.SeatState.Active && curSeats[playerState.SeatIdx].LastChangeTime < playerState.LastChangeTime))
@@ -352,6 +365,8 @@ namespace Unity.BossRoom.Gameplay.GameState
                     m_ClassInfoBox.ConfigureForClass(m_NetworkCharSelection.AvatarConfiguration[m_LastSeatSelected].CharacterClass);
                 }
             }
+
+            RefreshPlayButton();
         }
 
         /// <summary>
@@ -413,6 +428,8 @@ namespace Unity.BossRoom.Gameplay.GameState
                 // disable interaction if seat is already locked or all seats disabled
                 seat.SetDisableInteraction(seat.IsLocked() || isSeatsDisabledInThisMode);
             }
+
+            RefreshPlayButton();
         }
 
         /// <summary>
@@ -436,6 +453,141 @@ namespace Unity.BossRoom.Gameplay.GameState
             {
                 // request to lock in or unlock if already locked in
                 m_NetworkCharSelection.ServerChangeSeatRpc(NetworkManager.Singleton.LocalClientId, m_LastSeatSelected, !m_HasLocalPlayerLockedIn);
+            }
+        }
+
+        /// <summary>
+        /// Called by the host Play button. Clients wait and cannot start the match.
+        /// </summary>
+        public void OnPlayerClickedPlay()
+        {
+            if (!NetworkManager.Singleton.IsHost)
+            {
+                return;
+            }
+
+            if (m_NetworkCharSelection.IsSpawned && CanShowPlayButton())
+            {
+                m_NetworkCharSelection.ServerPlayRpc();
+            }
+        }
+
+        void LimitVisibleSeats()
+        {
+            for (int i = k_VisibleSeats; i < m_PlayerSeats.Count; ++i)
+            {
+                if (m_PlayerSeats[i])
+                {
+                    m_PlayerSeats[i].gameObject.SetActive(false);
+                }
+            }
+
+            if (m_PlayerSeats.Count > k_VisibleSeats)
+            {
+                m_PlayerSeats.RemoveRange(k_VisibleSeats, m_PlayerSeats.Count - k_VisibleSeats);
+            }
+
+            float[] centeredX = { -300f, -100f, 100f, 300f };
+            for (int i = 0; i < m_PlayerSeats.Count && i < centeredX.Length; ++i)
+            {
+                if (!m_PlayerSeats[i])
+                {
+                    continue;
+                }
+
+                var rect = m_PlayerSeats[i].GetComponent<RectTransform>();
+                if (rect)
+                {
+                    rect.anchoredPosition = new Vector2(centeredX[i], rect.anchoredPosition.y);
+                }
+            }
+        }
+
+        void EnsurePlayButton()
+        {
+            if (m_PlayButton || m_ReadyButtonText == null)
+            {
+                return;
+            }
+
+            var readyButton = m_ReadyButtonText.GetComponentInParent<Button>();
+            if (readyButton == null)
+            {
+                return;
+            }
+
+            m_PlayButton = Instantiate(readyButton.gameObject, readyButton.transform.parent);
+            m_PlayButton.name = "Play Btn";
+            var playRect = m_PlayButton.GetComponent<RectTransform>();
+            var readyRect = readyButton.GetComponent<RectTransform>();
+            playRect.anchoredPosition = readyRect.anchoredPosition + new Vector2(0f, 90f);
+
+            var playButton = m_PlayButton.GetComponent<Button>();
+            playButton.onClick = new Button.ButtonClickedEvent();
+            playButton.onClick.AddListener(OnPlayerClickedPlay);
+
+            m_PlayButtonText = m_PlayButton.GetComponentInChildren<TextMeshProUGUI>(true);
+            if (m_PlayButtonText)
+            {
+                m_PlayButtonText.text = "PLAY";
+            }
+
+            m_PlayButton.SetActive(false);
+        }
+
+        bool IsArcadeSession()
+        {
+            return m_MultiplayerServicesFacade == null || m_MultiplayerServicesFacade.CurrentUnitySession == null;
+        }
+
+        bool AreAllPlayersLockedIn()
+        {
+            if (m_NetworkCharSelection == null || m_NetworkCharSelection.sessionPlayers.Count == 0)
+            {
+                return false;
+            }
+
+            for (int i = 0; i < m_NetworkCharSelection.sessionPlayers.Count; ++i)
+            {
+                if (m_NetworkCharSelection.sessionPlayers[i].SeatState != NetworkCharSelection.SeatState.LockedIn)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        bool CanShowPlayButton()
+        {
+            if (!NetworkManager.Singleton || !NetworkManager.Singleton.IsHost)
+            {
+                return false;
+            }
+
+            if (m_NetworkCharSelection != null && m_NetworkCharSelection.IsSessionClosed.Value)
+            {
+                return false;
+            }
+
+            if (!AreAllPlayersLockedIn())
+            {
+                return false;
+            }
+
+            if (IsArcadeSession())
+            {
+                return true;
+            }
+
+            return m_NetworkCharSelection.sessionPlayers.Count >= 2;
+        }
+
+        void RefreshPlayButton()
+        {
+            if (m_PlayButton)
+            {
+                m_PlayButton.SetActive(CanShowPlayButton());
             }
         }
 
