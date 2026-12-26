@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using VContainer;
 
-namespace UUnity.BossRoom.ConnectionManagement
+namespace Unity.BossRoom.ConnectionManagement
 {
     /// <summary>
     /// Connection state corresponding to when the NetworkManager is shut down. From this state we can transition to the

@@ -114,6 +114,13 @@ namespace Unity.BossRoom.ConnectionManagement
                 yield break;
             }
 
+            if (m_ConnectionManager.NetworkManager != null && m_ConnectionManager.NetworkManager.IsConnectedClient)
+            {
+                // Host availability probe restored the session network after a brief client drop.
+                m_ConnectionManager.ChangeState(m_ConnectionManager.m_ClientConnected);
+                yield break;
+            }
+
             // Host still looks alive, or this is an Arcade/IP session: treat it as a client drop and wait to reconnect.
             m_ConnectStatusPublisher.Publish(ConnectStatus.Reconnecting);
             m_ConnectionManager.ChangeState(m_ConnectionManager.m_ClientReconnecting);

@@ -147,6 +147,11 @@ namespace Unity.BossRoom.ConnectionManagement
                 return (false, false);
             }
 
+            if (m_ConnectionManager.NetworkManager != null && m_ConnectionManager.NetworkManager.IsConnectedClient)
+            {
+                return (true, true);
+            }
+
             // When using Session with Relay, if a user is disconnected from the Relay server, the server will notify the
             // Session service and mark the user as disconnected, but will not remove them from the Session. They then have
             // some time to attempt to reconnect (defined by the "Disconnect removal time" parameter on the dashboard),

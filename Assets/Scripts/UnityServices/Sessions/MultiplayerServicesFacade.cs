@@ -415,12 +415,18 @@ namespace Unity.BossRoom.UnityServices.Sessions
                 if (CurrentUnitySession != null)
                 {
                     await CurrentUnitySession.RefreshAsync();
-                    if (IsSessionHostGone(CurrentUnitySession))
+                    if (IsSessionHostGone(CurrentUnitySession) || IsSessionNetworkStopped(CurrentUnitySession))
                     {
                         return HostAvailability.Gone;
                     }
 
-                    // Host is still listed. Network reconnect happens later if this was a client drop.
+                    // Lobby membership can lag behind a host crash. Reconnect the session network next.
+                    await CurrentUnitySession.ReconnectAsync();
+                    if (IsSessionHostGone(CurrentUnitySession) || IsSessionNetworkStopped(CurrentUnitySession))
+                    {
+                        return HostAvailability.Gone;
+                    }
+
                     return HostAvailability.Alive;
                 }
             }
@@ -433,13 +439,19 @@ namespace Unity.BossRoom.UnityServices.Sessions
                 }
             }
 
+            // No live session handle, or refresh/reconnect was inconclusive. Probe ReconnectToSessionAsync.
             var reconnectedSession = await ReconnectToSessionAsync();
             if (reconnectedSession == null)
             {
                 return IsHostGoneError(LastSessionError) ? HostAvailability.Gone : HostAvailability.Unknown;
             }
 
-            return IsSessionHostGone(reconnectedSession) ? HostAvailability.Gone : HostAvailability.Alive;
+            if (IsSessionHostGone(reconnectedSession) || IsSessionNetworkStopped(reconnectedSession))
+            {
+                return HostAvailability.Gone;
+            }
+
+            return HostAvailability.Alive;
         }
 
         public static bool IsHostGoneError(SessionError error)
@@ -471,6 +483,12 @@ namespace Unity.BossRoom.UnityServices.Sessions
             }
 
             return session.Players != null && !session.HasPlayer(session.Host);
+        }
+
+        static bool IsSessionNetworkStopped(ISession session)
+        {
+            return session?.Network != null &&
+                   session.Network.State is NetworkState.Stopped or NetworkState.Stopping;
         }
 
         static SessionError ExtractSessionError(Exception e)

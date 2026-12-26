@@ -191,13 +191,19 @@ namespace Unity.BossRoom.ConnectionManagement
             var availabilityTask = m_MultiplayerServicesFacade.CheckHostAvailabilityAsync();
             yield return new WaitUntil(() => availabilityTask.IsCompleted);
 
-            if (!availabilityTask.IsFaulted && availabilityTask.Result == HostAvailability.Gone)
+            if (m_ConnectionManager.NetworkManager.IsConnectedClient)
             {
+                yield break;
+            }
+
+            if (availabilityTask.IsFaulted || availabilityTask.Result != HostAvailability.Alive)
+            {
+                // Session reconnect already succeeded, but NGO never came back. Host loss ends the match.
                 GiveUpReconnecting(ConnectStatus.GenericDisconnect);
                 yield break;
             }
 
-            // Host still looks alive, so keep retrying until the 30s client-drop window ends.
+            // Host is still reachable, so keep retrying until the 30s client-drop window ends.
             OnClientDisconnect(0);
         }
 
