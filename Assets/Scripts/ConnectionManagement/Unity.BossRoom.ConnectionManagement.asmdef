@@ -10,6 +10,7 @@
         "Unity.Services.Authentication",
         "Unity.BossRoom.Utils",
         "Unity.Networking.Transport",
+        "Unity.Collections",
         "VContainer",
         "Unity.Services.Multiplayer"
     ],

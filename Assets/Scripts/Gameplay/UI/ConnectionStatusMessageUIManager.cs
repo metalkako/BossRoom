@@ -44,29 +44,32 @@ namespace Unity.BossRoom.Gameplay.UI
                 case ConnectStatus.UserRequestedDisconnect:
                     break;
                 case ConnectStatus.ServerFull:
-                    PopupManager.ShowPopupPanel("Connection Failed", "The Host is full and cannot accept any additional connections.");
+                    PopupManager.ShowPopupPanel("No se pudo entrar", "La partida ya está completa.");
                     break;
                 case ConnectStatus.Success:
+                    CloseReconnectPopup();
                     break;
                 case ConnectStatus.LoggedInAgain:
-                    PopupManager.ShowPopupPanel("Connection Failed", "You have logged in elsewhere using the same account. If you still want to connect, select a different profile by using the 'Change Profile' button.");
+                    PopupManager.ShowPopupPanel("No se pudo entrar", "Esta cuenta ya está en la partida.");
                     break;
                 case ConnectStatus.IncompatibleBuildType:
-                    PopupManager.ShowPopupPanel("Connection Failed", "Server and client builds are not compatible. You cannot connect a release build to a development build or an in-editor session.");
+                    PopupManager.ShowPopupPanel("No se pudo entrar", "Esta versión del juego no es compatible con la partida.");
                     break;
                 case ConnectStatus.GenericDisconnect:
-                    PopupManager.ShowPopupPanel("Disconnected From Host", "The connection to the host was lost.");
+                    CloseReconnectPopup();
+                    PopupManager.ShowPopupPanel("Se perdió la conexión", "La partida terminó. Volviendo al menú.");
                     break;
                 case ConnectStatus.HostEndedSession:
-                    PopupManager.ShowPopupPanel("Disconnected From Host", "The host has ended the game session.");
+                    CloseReconnectPopup();
+                    PopupManager.ShowPopupPanel("Partida terminada", "Un jugador salió de la partida.");
                     break;
                 case ConnectStatus.Reconnecting:
                     break;
                 case ConnectStatus.StartHostFailed:
-                    PopupManager.ShowPopupPanel("Connection Failed", "Starting host failed.");
+                    PopupManager.ShowPopupPanel("No se pudo entrar", "No se pudo crear la partida. Inténtalo de nuevo.");
                     break;
                 case ConnectStatus.StartClientFailed:
-                    PopupManager.ShowPopupPanel("Connection Failed", "Starting client failed.");
+                    PopupManager.ShowPopupPanel("No se pudo entrar", "No se pudo unir a la partida. Inténtalo de nuevo.");
                     break;
                 default:
                     Debug.LogWarning($"New ConnectStatus {status} has been added, but no connect message defined for it.");
@@ -82,11 +85,11 @@ namespace Unity.BossRoom.Gameplay.UI
             }
             else if (m_CurrentReconnectPopup != null)
             {
-                m_CurrentReconnectPopup.SetupPopupPanel("Connection lost", $"Attempting to reconnect...\nAttempt {message.CurrentAttempt + 1}/{message.MaxAttempt}", closeableByUser: false);
+                m_CurrentReconnectPopup.SetupPopupPanel("Se perdió la conexión", "Esperando reconexión", closeableByUser: false);
             }
             else
             {
-                m_CurrentReconnectPopup = PopupManager.ShowPopupPanel("Connection lost", $"Attempting to reconnect...\nAttempt {message.CurrentAttempt + 1}/{message.MaxAttempt}", closeableByUser: false);
+                m_CurrentReconnectPopup = PopupManager.ShowPopupPanel("Se perdió la conexión", "Esperando reconexión", closeableByUser: false);
             }
         }
 

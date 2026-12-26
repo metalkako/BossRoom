@@ -7,11 +7,9 @@ using VContainer;
 namespace Unity.BossRoom.ConnectionManagement
 {
     /// <summary>
-    /// Connection state corresponding to a client attempting to reconnect to a server. It will try to reconnect a
-    /// number of times defined by the ConnectionManager's NbReconnectAttempts property. If it succeeds, it will
-    /// transition to the ClientConnected state. If not, it will transition to the Offline state. If given a disconnect
-    /// reason first, depending on the reason given, may not try to reconnect again and transition directly to the
-    /// Offline state.
+    /// Connection state corresponding to a client attempting to reconnect to a server. It keeps trying for
+    /// ConnectionManager.k_ReconnectWaitSeconds, using ReconnectToSessionAsync for online sessions. If it succeeds, it
+    /// transitions to the ClientConnected state. If the host is gone or the wait expires, it transitions to Offline.
     /// </summary>
     class ClientReconnectingState : ClientConnectingState
     {
@@ -19,14 +17,18 @@ namespace Unity.BossRoom.ConnectionManagement
         IPublisher<ReconnectMessage> m_ReconnectMessagePublisher;
 
         Coroutine m_ReconnectCoroutine;
+        float m_ReconnectDeadline;
         int m_NbAttempts;
 
         const float k_TimeBeforeFirstAttempt = 1;
-        const float k_TimeBetweenAttempts = 5;
+        const float k_TimeBetweenAttempts = 2;
 
         public override void Enter()
         {
             m_NbAttempts = 0;
+            m_ReconnectDeadline = Time.realtimeSinceStartup + ConnectionManager.k_ReconnectWaitSeconds;
+            m_ConnectionManager.SetMatchPaused(false);
+            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(0, 1));
             m_ReconnectCoroutine = m_ConnectionManager.StartCoroutine(ReconnectCoroutine());
         }
 
@@ -37,7 +39,7 @@ namespace Unity.BossRoom.ConnectionManagement
                 m_ConnectionManager.StopCoroutine(m_ReconnectCoroutine);
                 m_ReconnectCoroutine = null;
             }
-            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(m_ConnectionManager.NbReconnectAttempts, m_ConnectionManager.NbReconnectAttempts));
+            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(1, 1));
         }
 
         public override void OnClientConnected(ulong _)
@@ -45,96 +47,148 @@ namespace Unity.BossRoom.ConnectionManagement
             m_ConnectionManager.ChangeState(m_ConnectionManager.m_ClientConnected);
         }
 
-        public override void OnClientDisconnect(ulong _)
+        public override void OnUserRequestedShutdown()
         {
-            var disconnectReason = m_ConnectionManager.NetworkManager.DisconnectReason;
-            if (m_NbAttempts < m_ConnectionManager.NbReconnectAttempts)
+            m_ConnectStatusPublisher.Publish(ConnectStatus.UserRequestedDisconnect);
+            m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+        }
+
+        public override void OnTransportFailure()
+        {
+            if (HasReconnectTimeLeft())
             {
-                if (string.IsNullOrEmpty(disconnectReason))
-                {
-                    m_ReconnectCoroutine = m_ConnectionManager.StartCoroutine(ReconnectCoroutine());
-                }
-                else
-                {
-                    var connectStatus = JsonUtility.FromJson<ConnectStatus>(disconnectReason);
-                    m_ConnectStatusPublisher.Publish(connectStatus);
-                    switch (connectStatus)
-                    {
-                        case ConnectStatus.UserRequestedDisconnect:
-                        case ConnectStatus.HostEndedSession:
-                        case ConnectStatus.ServerFull:
-                        case ConnectStatus.IncompatibleBuildType:
-                            m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
-                            break;
-                        default:
-                            m_ReconnectCoroutine = m_ConnectionManager.StartCoroutine(ReconnectCoroutine());
-                            break;
-                    }
-                }
+                RestartReconnectCoroutine();
             }
             else
             {
-                if (string.IsNullOrEmpty(disconnectReason))
-                {
-                    m_ConnectStatusPublisher.Publish(ConnectStatus.GenericDisconnect);
-                }
-                else
-                {
-                    var connectStatus = JsonUtility.FromJson<ConnectStatus>(disconnectReason);
-                    m_ConnectStatusPublisher.Publish(connectStatus);
-                }
-
-                m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
             }
+        }
+
+        public override void OnClientDisconnect(ulong _)
+        {
+            var disconnectReason = m_ConnectionManager.NetworkManager.DisconnectReason;
+            if (!string.IsNullOrEmpty(disconnectReason) && !IsHostGoneReason(disconnectReason))
+            {
+                var connectStatus = JsonUtility.FromJson<ConnectStatus>(disconnectReason);
+                m_ConnectStatusPublisher.Publish(connectStatus);
+                switch (connectStatus)
+                {
+                    case ConnectStatus.UserRequestedDisconnect:
+                    case ConnectStatus.HostEndedSession:
+                    case ConnectStatus.ServerFull:
+                    case ConnectStatus.IncompatibleBuildType:
+                    case ConnectStatus.GenericDisconnect:
+                        m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+                        return;
+                }
+            }
+
+            if (IsHostGoneReason(disconnectReason) || !HasReconnectTimeLeft())
+            {
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                return;
+            }
+
+            RestartReconnectCoroutine();
         }
 
         IEnumerator ReconnectCoroutine()
         {
-            // If not on first attempt, wait some time before trying again, so that if the issue causing the disconnect
-            // is temporary, it has time to fix itself before we try again. Here we are using a simple fixed cooldown
-            // but we could want to use exponential backoff instead, to wait a longer time between each failed attempt.
-            // See https://en.wikipedia.org/wiki/Exponential_backoff
             if (m_NbAttempts > 0)
             {
-                yield return new WaitForSeconds(k_TimeBetweenAttempts);
+                yield return new WaitForSecondsRealtime(k_TimeBetweenAttempts);
+            }
+
+            if (!HasReconnectTimeLeft())
+            {
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                yield break;
             }
 
             Debug.Log("Lost connection to host, trying to reconnect...");
 
             m_ConnectionManager.NetworkManager.Shutdown();
 
-            yield return new WaitWhile(() => m_ConnectionManager.NetworkManager.ShutdownInProgress); // wait until NetworkManager completes shutting down
-            Debug.Log($"Reconnecting attempt {m_NbAttempts + 1}/{m_ConnectionManager.NbReconnectAttempts}...");
-            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(m_NbAttempts, m_ConnectionManager.NbReconnectAttempts));
+            yield return new WaitWhile(() => m_ConnectionManager.NetworkManager.ShutdownInProgress);
+            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(0, 1));
 
-            // If first attempt, wait some time before attempting to reconnect to give time to services to update
-            // (i.e. if in a Session and the host shuts down unexpectedly, this will give enough time for the Session to be
-            // properly deleted so that we don't reconnect to an empty Session
             if (m_NbAttempts == 0)
             {
-                yield return new WaitForSeconds(k_TimeBeforeFirstAttempt);
+                yield return new WaitForSecondsRealtime(k_TimeBeforeFirstAttempt);
+            }
+
+            if (!HasReconnectTimeLeft())
+            {
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                yield break;
             }
 
             m_NbAttempts++;
             var reconnectingSetupTask = m_ConnectionMethod.SetupClientReconnectionAsync();
-            yield return new WaitUntil(() => reconnectingSetupTask.IsCompleted);
+            yield return new WaitUntil(() => reconnectingSetupTask.IsCompleted || !HasReconnectTimeLeft());
 
-            if (!reconnectingSetupTask.IsFaulted && reconnectingSetupTask.Result.success)
+            if (!HasReconnectTimeLeft() && !reconnectingSetupTask.IsCompleted)
+            {
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                yield break;
+            }
+
+            if (reconnectingSetupTask.IsFaulted)
+            {
+                if (HasReconnectTimeLeft())
+                {
+                    OnClientDisconnect(0);
+                }
+                else
+                {
+                    GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                }
+
+                yield break;
+            }
+
+            if (reconnectingSetupTask.Result.success)
             {
                 // If this fails, the OnClientDisconnect callback will be invoked by Netcode
                 ConnectClientAsync();
             }
+            else if (!reconnectingSetupTask.Result.shouldTryAgain)
+            {
+                // Session is gone: the host dropped or the match already ended.
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+            }
             else
             {
-                if (!reconnectingSetupTask.Result.shouldTryAgain)
-                {
-                    // setting number of attempts to max so no new attempts are made
-                    m_NbAttempts = m_ConnectionManager.NbReconnectAttempts;
-                }
-                // Calling OnClientDisconnect to mark this attempt as failed and either start a new one or give up
-                // and return to the Offline state
                 OnClientDisconnect(0);
             }
+        }
+
+        void RestartReconnectCoroutine()
+        {
+            if (m_ReconnectCoroutine != null)
+            {
+                m_ConnectionManager.StopCoroutine(m_ReconnectCoroutine);
+            }
+
+            m_ReconnectCoroutine = m_ConnectionManager.StartCoroutine(ReconnectCoroutine());
+        }
+
+        bool HasReconnectTimeLeft()
+        {
+            return Time.realtimeSinceStartup < m_ReconnectDeadline;
+        }
+
+        static bool IsHostGoneReason(string disconnectReason)
+        {
+            return !string.IsNullOrEmpty(disconnectReason) &&
+                   disconnectReason.IndexOf("host shutting down", StringComparison.OrdinalIgnoreCase) >= 0;
+        }
+
+        void GiveUpReconnecting(ConnectStatus status)
+        {
+            m_ConnectStatusPublisher.Publish(status);
+            m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
         }
     }
 }

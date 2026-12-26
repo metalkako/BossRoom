@@ -154,7 +154,14 @@ namespace Unity.BossRoom.ConnectionManagement
             var session = await m_MultiplayerServicesFacade.ReconnectToSessionAsync();
             var success = session != null;
             Debug.Log(success ? "Successfully reconnected to Session." : "Failed to reconnect to Session.");
-            return (success, true); // return a success if reconnecting to session returns a session
+            if (success)
+            {
+                return (true, true);
+            }
+
+            // If the session is gone, the host dropped or the match ended. Do not keep retrying.
+            var shouldTryAgain = m_MultiplayerServicesFacade.CurrentUnitySession != null;
+            return (false, shouldTryAgain);
         }
 
         public override void SetupHostConnection()

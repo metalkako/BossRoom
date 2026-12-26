@@ -248,6 +248,11 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         void CheckForGameOver()
         {
+            if (m_ConnectionManager.IsMatchPaused)
+            {
+                return;
+            }
+
             // Check the life state of all players in the scene
             foreach (var serverCharacter in PlayerServerCharacter.GetPlayerServerCharacters())
             {

@@ -132,6 +132,7 @@ namespace Unity.BossRoom.Tests.Runtime
 
         protected override IEnumerator OnTearDown()
         {
+            Time.timeScale = 1f;
             m_ServerConnectionManager.RequestShutdown();
 
             yield return new WaitWhile(() => m_ServerNetworkManager.IsListening);
@@ -371,7 +372,6 @@ namespace Unity.BossRoom.Tests.Runtime
             yield return ConnectClients();
             AssertAllClientsAreConnected();
 
-            var nbReconnectingMsgsReceived = 0;
             var nbGenericDisconnectMsgReceived = 0;
             var subscriptions = new DisposableGroup();
 
@@ -382,18 +382,8 @@ namespace Unity.BossRoom.Tests.Runtime
                     // ignoring the first success message that is in the buffer
                     if (message != ConnectStatus.Success)
                     {
-                        var possibleMessages = new List<ConnectStatus>();
-                        possibleMessages.Add(ConnectStatus.Reconnecting);
-                        possibleMessages.Add(ConnectStatus.GenericDisconnect);
-                        Assert.Contains(message, possibleMessages, "Received unexpected ConnectStatus message.");
-                        if (message == ConnectStatus.Reconnecting)
-                        {
-                            nbReconnectingMsgsReceived++;
-                        }
-                        else if (message == ConnectStatus.GenericDisconnect)
-                        {
-                            nbGenericDisconnectMsgReceived++;
-                        }
+                        Assert.AreEqual(ConnectStatus.GenericDisconnect, message, "Received unexpected ConnectStatus message.");
+                        nbGenericDisconnectMsgReceived++;
                     }
                 }));
             }
@@ -411,31 +401,12 @@ namespace Unity.BossRoom.Tests.Runtime
                 Assert.IsFalse(m_ClientNetworkManagers[clientId].IsConnectedClient, $"Client{clientId} has not shut down properly after losing connection.");
             }
 
-            var maxNbReconnectionAttempts = 0;
-
-            for (var i = 0; i < NumberOfClients; i++)
+            yield return WaitForClientsConnectedOrTimeOut();
+            for (var j = 0; j < NumberOfClients; j++)
             {
-                var nbReconnectionAttempts = m_ClientConnectionManagers[i].NbReconnectAttempts;
-                maxNbReconnectionAttempts = Math.Max(maxNbReconnectionAttempts, nbReconnectionAttempts);
-                for (var j = 0; j < nbReconnectionAttempts; j++)
-                {
-                    // Expecting this error for each reconnection attempt for each client
-                    LogAssert.Expect(LogType.Error, k_FailedToConnectToServerErrorMessage);
-                }
+                Assert.IsFalse(m_ClientNetworkManagers[j].IsConnectedClient, $"Client{j} is connected while no server is running.");
             }
 
-            // Waiting for clients to fail to automatically reconnect. We wait once for each reconnection attempt.
-            for (var i = 0; i < maxNbReconnectionAttempts; i++)
-            {
-                yield return WaitForClientsConnectedOrTimeOut();
-                for (var j = 0; j < NumberOfClients; j++)
-                {
-                    Assert.IsFalse(m_ClientNetworkManagers[j].IsConnectedClient, $"Client{j} is connected while no server is running.");
-                }
-
-            }
-
-            Assert.AreEqual(NumberOfClients, nbReconnectingMsgsReceived, "Not all clients received a Reconnecting message.");
             Assert.AreEqual(NumberOfClients, nbGenericDisconnectMsgReceived, "Not all clients received a GenericDisconnect message.");
             subscriptions.Dispose();
         }
