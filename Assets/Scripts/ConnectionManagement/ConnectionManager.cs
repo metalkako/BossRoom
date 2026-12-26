@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using Unity.BossRoom.UnityServices.Sessions;
 using Unity.BossRoom.Utils;
 using Unity.Netcode;
 using UnityEngine;
@@ -68,6 +69,10 @@ namespace Unity.BossRoom.ConnectionManagement
 
         [Inject]
         IObjectResolver m_Resolver;
+        [Inject]
+        MultiplayerServicesFacade m_MultiplayerServicesFacade;
+        [Inject]
+        ProfileManager m_ProfileManager;
 
         public int MaxConnectedPlayers = 8;
 
@@ -76,6 +81,7 @@ namespace Unity.BossRoom.ConnectionManagement
         internal readonly ClientConnectedState m_ClientConnected = new ClientConnectedState();
         internal readonly ClientReconnectingState m_ClientReconnecting = new ClientReconnectingState();
         internal readonly StartingHostState m_StartingHost = new StartingHostState();
+        internal readonly SessionConnectingState m_SessionConnecting = new SessionConnectingState();
         internal readonly HostingState m_Hosting = new HostingState();
 
         void Awake()
@@ -85,7 +91,7 @@ namespace Unity.BossRoom.ConnectionManagement
 
         void Start()
         {
-            List<ConnectionState> states = new() { m_Offline, m_ClientConnecting, m_ClientConnected, m_ClientReconnecting, m_StartingHost, m_Hosting };
+            List<ConnectionState> states = new() { m_Offline, m_ClientConnecting, m_ClientConnected, m_ClientReconnecting, m_StartingHost, m_SessionConnecting, m_Hosting };
             foreach (var connectionState in states)
             {
                 m_Resolver.Inject(connectionState);
@@ -172,6 +178,36 @@ namespace Unity.BossRoom.ConnectionManagement
         public void StartHostIp(string playerName, string ipaddress, int port)
         {
             m_CurrentState.StartHostIP(playerName, ipaddress, port);
+        }
+
+        /// <summary>
+        /// Enters a matchmaking connection state before Lobby/Relay starts NGO.
+        /// </summary>
+        public void BeginRelayMatchmaking(string playerName)
+        {
+            var connectionMethod = new ConnectionMethodRelay(m_MultiplayerServicesFacade, this, m_ProfileManager, playerName);
+            m_ClientReconnecting.Configure(connectionMethod);
+            ChangeState(m_SessionConnecting.Configure(connectionMethod));
+        }
+
+        /// <summary>
+        /// Completes matchmaking if NGO already started before the session role was applied.
+        /// </summary>
+        public void CompleteRelayMatchmaking(bool isHost)
+        {
+            if (m_CurrentState != m_SessionConnecting)
+            {
+                return;
+            }
+
+            if (isHost && NetworkManager.IsServer)
+            {
+                m_CurrentState.OnServerStarted();
+            }
+            else if (!isHost && NetworkManager.IsConnectedClient)
+            {
+                m_CurrentState.OnClientConnected(NetworkManager.LocalClientId);
+            }
         }
 
         public void RequestShutdown()

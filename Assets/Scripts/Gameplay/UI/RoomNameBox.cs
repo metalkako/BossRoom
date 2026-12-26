@@ -26,27 +26,20 @@ namespace Unity.BossRoom.Gameplay.UI
 
         void Awake()
         {
-            UpdateUI(m_LocalSession);
+            gameObject.SetActive(false);
         }
 
         private void OnDestroy()
         {
-            m_LocalSession.changed -= UpdateUI;
+            if (m_LocalSession != null)
+            {
+                m_LocalSession.changed -= UpdateUI;
+            }
         }
 
         private void UpdateUI(LocalSession localSession)
         {
-            if (!string.IsNullOrEmpty(localSession.SessionCode))
-            {
-                m_SessionCode = localSession.SessionCode;
-                m_RoomNameText.text = $"Session Code: {m_SessionCode}";
-                gameObject.SetActive(true);
-                m_CopyToClipboardButton.gameObject.SetActive(true);
-            }
-            else
-            {
-                gameObject.SetActive(false);
-            }
+            gameObject.SetActive(false);
         }
 
         public void CopyToClipboard()

@@ -472,7 +472,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 7721113380232533813, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_text
-      value: Start with Direct IP
+      value: Arcade
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380232533813, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_fontSize
@@ -488,7 +488,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664578, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_Name
-      value: IP Start Button
+      value: Arcade Button
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664578, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_IsActive
@@ -500,7 +500,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664588, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_MethodName
-      value: OnDirectIPClicked
+      value: OnArcadeClicked
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664588, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_TargetAssemblyTypeName
@@ -938,6 +938,18 @@ PrefabInstance:
       propertyPath: m_Name
       value: SessionPopup
       objectReference: {fileID: 0}
+    - target: {fileID: 6889764071769254414, guid: 1bc4508935e434eb4867c367b55cca50, type: 3}
+      propertyPath: m_Alpha
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6889764071769254414, guid: 1bc4508935e434eb4867c367b55cca50, type: 3}
+      propertyPath: m_Interactable
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 6889764071769254414, guid: 1bc4508935e434eb4867c367b55cca50, type: 3}
+      propertyPath: m_BlocksRaycasts
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 6702871171647363811, guid: 1bc4508935e434eb4867c367b55cca50, type: 3}
       propertyPath: m_Pivot.x
       value: 0.5
@@ -1110,7 +1122,7 @@ PrefabInstance:
     m_Modifications:
     - target: {fileID: 7721113380232533813, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_text
-      value: Start with Lobby
+      value: Multiplayer
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380232533813, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_fontSize
@@ -1126,7 +1138,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664578, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_Name
-      value: Session Start Button
+      value: Multiplayer Button
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664578, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_IsActive
@@ -1138,7 +1150,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664588, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_MethodName
-      value: OnStartClicked
+      value: OnMultiplayerClicked
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664588, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_TargetAssemblyTypeName
@@ -1264,16 +1276,14 @@ MonoBehaviour:
   m_PrefabInstance: {fileID: 0}
   m_PrefabAsset: {fileID: 0}
   m_GameObject: {fileID: 8941352775669677347}
-  m_Enabled: 1
+  m_Enabled: 0
   m_EditorHideFlags: 0
   m_Script: {fileID: 11500000, guid: 79e7ca3e19eb99c4f97ff06a95ef7dac, type: 3}
   m_Name: 
   m_EditorClassIdentifier: 
   m_PointAction: {fileID: -1959881153152325168, guid: add476edce0d24d26bcdaf1681449ecf, type: 3}
   m_TooltipPopup: {fileID: 5331930138599208077}
-  m_TooltipText: Unity Gaming Services ProjectID not set up. Click the Readme file
-    in the Assets Folder within the Project window in-editor to follow "How to set
-    up Unity Gaming Services"
+  m_TooltipText:
   m_ActivateOnClick: 1
   m_TooltipDelay: 0
 --- !u!224 &8941352775669677356 stripped
@@ -1599,6 +1609,18 @@ PrefabInstance:
       propertyPath: m_Name
       value: IPPopup
       objectReference: {fileID: 0}
+    - target: {fileID: 5809664378161950158, guid: 4c4e3a02e746c204bb859d2a53a865e3, type: 3}
+      propertyPath: m_Alpha
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809664378161950158, guid: 4c4e3a02e746c204bb859d2a53a865e3, type: 3}
+      propertyPath: m_Interactable
+      value: 0
+      objectReference: {fileID: 0}
+    - target: {fileID: 5809664378161950158, guid: 4c4e3a02e746c204bb859d2a53a865e3, type: 3}
+      propertyPath: m_BlocksRaycasts
+      value: 0
+      objectReference: {fileID: 0}
     - target: {fileID: 5924530127146065187, guid: 4c4e3a02e746c204bb859d2a53a865e3, type: 3}
       propertyPath: m_Pivot.x
       value: 0.5
@@ -1779,7 +1801,7 @@ PrefabInstance:
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664578, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_IsActive
-      value: 1
+      value: 0
       objectReference: {fileID: 0}
     - target: {fileID: 7721113380319664588, guid: addf3685293c35d48a673397c748f116, type: 3}
       propertyPath: m_OnClick.m_PersistentCalls.m_Calls.Array.data[0].m_Target

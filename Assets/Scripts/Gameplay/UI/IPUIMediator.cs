@@ -58,9 +58,7 @@ namespace Unity.BossRoom.Gameplay.UI
 
         void Start()
         {
-            // show create IP as default
-            ToggleCreateIPUI();
-            RegenerateName();
+            Hide();
         }
 
         void OnDestroy()
@@ -76,35 +74,24 @@ namespace Unity.BossRoom.Gameplay.UI
             DisableSignInSpinner();
         }
 
-        public void HostIPRequest(string ip, string port)
+        public void StartArcadeHost(string playerName)
         {
-            int.TryParse(port, out var portNum);
-            if (portNum <= 0)
+            if (string.IsNullOrEmpty(playerName) && m_NameGenerationData != null)
             {
-                portNum = k_DefaultPort;
+                playerName = m_NameGenerationData.GenerateName();
             }
 
-            ip = string.IsNullOrEmpty(ip) ? k_DefaultIP : ip;
+            m_ConnectionManager.StartHostIp(playerName, k_DefaultIP, k_DefaultPort);
+        }
 
-            m_SignInSpinner.SetActive(true);
-            m_ConnectionManager.StartHostIp(m_PlayerNameLabel.text, ip, portNum);
+        public void HostIPRequest(string ip, string port)
+        {
+            StartArcadeHost(m_PlayerNameLabel ? m_PlayerNameLabel.text : null);
         }
 
         public void JoinWithIP(string ip, string port)
         {
-            int.TryParse(port, out var portNum);
-            if (portNum <= 0)
-            {
-                portNum = k_DefaultPort;
-            }
-
-            ip = string.IsNullOrEmpty(ip) ? k_DefaultIP : ip;
-
-            m_SignInSpinner.SetActive(true);
-
-            m_ConnectionManager.StartClientIp(m_PlayerNameLabel.text, ip, portNum);
-
-            m_IPConnectionWindow.ShowConnectingWindow();
+            StartArcadeHost(m_PlayerNameLabel ? m_PlayerNameLabel.text : null);
         }
 
         public void JoiningWindowCancelled()
@@ -115,7 +102,10 @@ namespace Unity.BossRoom.Gameplay.UI
 
         public void DisableSignInSpinner()
         {
-            m_SignInSpinner.SetActive(false);
+            if (m_SignInSpinner)
+            {
+                m_SignInSpinner.SetActive(false);
+            }
         }
 
         void RequestShutdown()
@@ -128,40 +118,34 @@ namespace Unity.BossRoom.Gameplay.UI
 
         public void RegenerateName()
         {
-            m_PlayerNameLabel.text = m_NameGenerationData.GenerateName();
+            if (m_PlayerNameLabel && m_NameGenerationData)
+            {
+                m_PlayerNameLabel.text = m_NameGenerationData.GenerateName();
+            }
         }
 
         public void ToggleJoinIPUI()
         {
-            m_IPJoiningUI.Show();
-            m_IPHostingUI.Hide();
-            m_JoinTabButtonHighlightTinter.SetToColor(1);
-            m_JoinTabButtonTabBlockerTinter.SetToColor(1);
-            m_HostTabButtonHighlightTinter.SetToColor(0);
-            m_HostTabButtonTabBlockerTinter.SetToColor(0);
+            Hide();
         }
 
         public void ToggleCreateIPUI()
         {
-            m_IPJoiningUI.Hide();
-            m_IPHostingUI.Show();
-            m_JoinTabButtonHighlightTinter.SetToColor(0);
-            m_JoinTabButtonTabBlockerTinter.SetToColor(0);
-            m_HostTabButtonHighlightTinter.SetToColor(1);
-            m_HostTabButtonTabBlockerTinter.SetToColor(1);
+            Hide();
         }
 
         public void Show()
         {
-            m_CanvasGroup.alpha = 1f;
-            m_CanvasGroup.interactable = true;
-            m_CanvasGroup.blocksRaycasts = true;
-
-            DisableSignInSpinner();
+            Hide();
         }
 
         public void Hide()
         {
+            if (!m_CanvasGroup)
+            {
+                return;
+            }
+
             m_CanvasGroup.alpha = 0f;
             m_CanvasGroup.interactable = false;
             m_CanvasGroup.blocksRaycasts = false;
@@ -171,7 +155,10 @@ namespace Unity.BossRoom.Gameplay.UI
         public void CancelConnectingWindow()
         {
             RequestShutdown();
-            m_IPConnectionWindow.CancelConnectionWindow();
+            if (m_IPConnectionWindow)
+            {
+                m_IPConnectionWindow.CancelConnectionWindow();
+            }
         }
 
         /// <summary>

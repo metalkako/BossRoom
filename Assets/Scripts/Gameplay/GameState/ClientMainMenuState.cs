@@ -1,4 +1,5 @@
 using System;
+using TMPro;
 using Unity.BossRoom.Gameplay.Configuration;
 using Unity.BossRoom.Gameplay.UI;
 using Unity.BossRoom.UnityServices.Auth;
@@ -22,6 +23,9 @@ namespace Unity.BossRoom.Gameplay.GameState
     public class ClientMainMenuState : GameStateBehaviour
     {
         public override GameState ActiveState => GameState.MainMenu;
+
+        const string k_MultiplayerLabel = "Multiplayer";
+        const string k_SearchingLabel = "Buscando partida...";
 
         [SerializeField]
         NameGenerationData m_NameGenerationData;
@@ -47,25 +51,31 @@ namespace Unity.BossRoom.Gameplay.GameState
         [Inject]
         ProfileManager m_ProfileManager;
 
+        Button m_ArcadeButton;
+        TextMeshProUGUI m_MultiplayerButtonLabel;
+        bool m_IsBusy;
+
         protected override void Awake()
         {
             base.Awake();
 
-            m_SessionButton.interactable = false;
-            m_SessionUIMediator.Hide();
-
-            if ((Application.isMobilePlatform || string.IsNullOrEmpty(Application.cloudProjectId)) && m_SessionButton)
+            if (m_SessionUIMediator)
             {
-                m_SessionButton.gameObject.SetActive(false);
+                m_SessionUIMediator.Hide();
             }
 
-            if (string.IsNullOrEmpty(Application.cloudProjectId))
+            if (m_IPUIMediator)
             {
-                OnSignInFailed();
-                return;
+                m_IPUIMediator.Hide();
             }
 
-            TrySignIn();
+            if (m_UGSSetupTooltipDetector)
+            {
+                m_UGSSetupTooltipDetector.enabled = false;
+            }
+
+            CacheMenuButtons();
+            SetBusy(false);
         }
 
         protected override void Configure(IContainerBuilder builder)
@@ -76,48 +86,27 @@ namespace Unity.BossRoom.Gameplay.GameState
             builder.RegisterComponent(m_IPUIMediator);
         }
 
-        async void TrySignIn()
-        {
-            try
-            {
-                var unityAuthenticationInitOptions =
-                    m_AuthServiceFacade.GenerateAuthenticationOptions(m_ProfileManager.Profile);
-
-                await m_AuthServiceFacade.InitializeAndSignInAsync(unityAuthenticationInitOptions);
-                OnAuthSignIn();
-                m_ProfileManager.onProfileChanged += OnProfileChanged;
-            }
-            catch (Exception)
-            {
-                OnSignInFailed();
-            }
-        }
-
-        void OnAuthSignIn()
-        {
-            m_SessionButton.interactable = true;
-            m_UGSSetupTooltipDetector.enabled = false;
-            m_SignInSpinner.SetActive(false);
-
-            Debug.Log($"Signed in. Unity Player ID {AuthenticationService.Instance.PlayerId}");
-
-            m_LocalUser.ID = AuthenticationService.Instance.PlayerId;
-
-            // The local SessionUser object will be hooked into UI before the LocalSession is populated during session join, so the LocalSession must know about it already when that happens.
-            m_LocalSession.AddUser(m_LocalUser);
-        }
-
-        void OnSignInFailed()
+        void CacheMenuButtons()
         {
             if (m_SessionButton)
             {
-                m_SessionButton.interactable = false;
-                m_UGSSetupTooltipDetector.enabled = true;
+                m_SessionButton.gameObject.SetActive(true);
+                m_SessionButton.interactable = true;
+                m_MultiplayerButtonLabel = m_SessionButton.GetComponentInChildren<TextMeshProUGUI>(true);
             }
 
-            if (m_SignInSpinner)
+            foreach (var button in FindObjectsByType<Button>(FindObjectsInactive.Include, FindObjectsSortMode.None))
             {
-                m_SignInSpinner.SetActive(false);
+                if (button.gameObject.name is "Arcade Button" or "IP Start Button")
+                {
+                    m_ArcadeButton = button;
+                    button.gameObject.SetActive(true);
+                    button.interactable = true;
+                }
+                else if (button.gameObject.name == "Profile Button")
+                {
+                    button.gameObject.SetActive(false);
+                }
             }
         }
 
@@ -129,16 +118,13 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         async void OnProfileChanged()
         {
-            m_SessionButton.interactable = false;
-            m_SignInSpinner.SetActive(true);
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                return;
+            }
+
             await m_AuthServiceFacade.SwitchProfileAndReSignInAsync(m_ProfileManager.Profile);
 
-            m_SessionButton.interactable = true;
-            m_SignInSpinner.SetActive(false);
-
-            Debug.Log($"Signed in. Unity Player ID {AuthenticationService.Instance.PlayerId}");
-
-            // Updating LocalUser and LocalSession
             m_LocalSession.RemoveUser(m_LocalUser);
             m_LocalUser.ID = AuthenticationService.Instance.PlayerId;
             m_LocalSession.AddUser(m_LocalUser);
@@ -148,27 +134,159 @@ namespace Unity.BossRoom.Gameplay.GameState
         {
             base.Start();
 
-            if (Application.isMobilePlatform || string.IsNullOrEmpty(Application.cloudProjectId))
+            if (m_SessionUIMediator)
             {
-                OnDirectIPClicked();
+                m_SessionUIMediator.Hide();
+            }
+
+            if (m_IPUIMediator)
+            {
+                m_IPUIMediator.Hide();
+            }
+        }
+
+        public void OnArcadeClicked()
+        {
+            if (m_IsBusy)
+            {
+                return;
+            }
+
+            SetBusy(true);
+            EnsureDisplayName();
+            m_IPUIMediator.StartArcadeHost(m_LocalUser.DisplayName);
+        }
+
+        public async void OnMultiplayerClicked()
+        {
+            if (m_IsBusy)
+            {
+                return;
+            }
+
+            SetBusy(true);
+            SetMultiplayerLabel(k_SearchingLabel);
+            EnsureDisplayName();
+
+            try
+            {
+                var signedIn = await SignInAnonymouslyForMultiplayer();
+                if (!signedIn)
+                {
+                    SetBusy(false);
+                    return;
+                }
+
+                m_SessionUIMediator.QuickJoinRequest();
+            }
+            catch (Exception)
+            {
+                SetBusy(false);
+            }
+        }
+
+        async System.Threading.Tasks.Task<bool> SignInAnonymouslyForMultiplayer()
+        {
+            var unityAuthenticationInitOptions =
+                m_AuthServiceFacade.GenerateAuthenticationOptions(m_ProfileManager.Profile);
+
+            await m_AuthServiceFacade.InitializeAndSignInAsync(unityAuthenticationInitOptions);
+
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                await AuthenticationService.Instance.SignInAnonymouslyAsync();
+            }
+
+            if (!AuthenticationService.Instance.IsSignedIn)
+            {
+                return false;
+            }
+
+            m_LocalUser.ID = AuthenticationService.Instance.PlayerId;
+            m_LocalSession.AddUser(m_LocalUser);
+            m_ProfileManager.onProfileChanged -= OnProfileChanged;
+            m_ProfileManager.onProfileChanged += OnProfileChanged;
+            return true;
+        }
+
+        void EnsureDisplayName()
+        {
+            if (string.IsNullOrEmpty(m_LocalUser.DisplayName))
+            {
+                m_LocalUser.DisplayName = m_NameGenerationData.GenerateName();
             }
         }
 
         public void OnStartClicked()
         {
-            m_SessionUIMediator.ToggleJoinSessionUI();
-            m_SessionUIMediator.Show();
+            OnMultiplayerClicked();
         }
 
         public void OnDirectIPClicked()
         {
-            m_SessionUIMediator.Hide();
-            m_IPUIMediator.Show();
+            OnArcadeClicked();
         }
 
         public void OnChangeProfileClicked()
         {
             m_UIProfileSelector.Show();
+        }
+
+        void SetBusy(bool isBusy)
+        {
+            m_IsBusy = isBusy;
+
+            if (m_ArcadeButton)
+            {
+                m_ArcadeButton.interactable = !isBusy;
+            }
+
+            if (m_SessionButton)
+            {
+                m_SessionButton.interactable = !isBusy;
+            }
+
+            if (m_SignInSpinner)
+            {
+                m_SignInSpinner.SetActive(isBusy);
+            }
+
+            if (!isBusy)
+            {
+                SetMultiplayerLabel(k_MultiplayerLabel);
+            }
+        }
+
+        void SetMultiplayerLabel(string label)
+        {
+            if (m_MultiplayerButtonLabel)
+            {
+                m_MultiplayerButtonLabel.text = label;
+            }
+        }
+
+        void OnEnable()
+        {
+            if (m_SessionUIMediator)
+            {
+                m_SessionUIMediator.MatchmakingFinished += OnMatchmakingFinished;
+            }
+        }
+
+        void OnDisable()
+        {
+            if (m_SessionUIMediator)
+            {
+                m_SessionUIMediator.MatchmakingFinished -= OnMatchmakingFinished;
+            }
+        }
+
+        void OnMatchmakingFinished(bool succeeded)
+        {
+            if (!succeeded)
+            {
+                SetBusy(false);
+            }
         }
     }
 }
