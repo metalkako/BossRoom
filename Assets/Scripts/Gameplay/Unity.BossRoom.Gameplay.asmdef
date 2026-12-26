@@ -19,7 +19,6 @@
         "VContainer",
         "Unity.BossRoom.VisualEffects",
         "Unity.BossRoom.CameraUtils",
-        "Unity.Multiplayer.Tools.NetworkSimulator.Runtime",
         "Unity.Services.Multiplayer",
         "Unity.InputSystem"
     ],

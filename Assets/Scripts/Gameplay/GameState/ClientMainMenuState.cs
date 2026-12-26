@@ -76,7 +76,22 @@ namespace Unity.BossRoom.Gameplay.GameState
             }
 
             CacheMenuButtons();
+            DisableDecorativeMenuRaycasts();
             SetBusy(false);
+        }
+
+        static void DisableDecorativeMenuRaycasts()
+        {
+            var title = GameObject.Find("Title");
+            if (!title)
+            {
+                return;
+            }
+
+            foreach (var graphic in title.GetComponentsInChildren<UnityEngine.UI.Graphic>(true))
+            {
+                graphic.raycastTarget = false;
+            }
         }
 
         protected override void Configure(IContainerBuilder builder)

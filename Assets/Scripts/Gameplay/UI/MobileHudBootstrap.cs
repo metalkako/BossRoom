@@ -225,8 +225,7 @@ namespace Unity.BossRoom.Gameplay.UI
                 }
 
                 var canvasName = canvas.gameObject.name;
-                if (canvasName.Contains("NetworkSimulator") ||
-                    canvasName.Contains("Debug Overlay") ||
+                if (canvasName.Contains("Debug Overlay") ||
                     canvasName.Contains("Cheats"))
                 {
                     canvas.gameObject.SetActive(false);
@@ -236,7 +235,6 @@ namespace Unity.BossRoom.Gameplay.UI
             var debugPanels = new[]
             {
                 "CheatsPopupPanel",
-                "NetworkSimulatorPopupPanel",
                 "Debug Overlay Canvas",
                 "Debug Overlay Canvas(Clone)"
             };
