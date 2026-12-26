@@ -4,7 +4,6 @@ using Unity.BossRoom.UnityServices.Sessions;
 using Unity.BossRoom.Utils;
 using Unity.Netcode;
 using UnityEngine;
-using UUnity.BossRoom.ConnectionManagement;
 using VContainer;
 
 namespace Unity.BossRoom.ConnectionManagement
@@ -76,7 +75,30 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public const int k_MaxPlayers = 4;
 
+        /// <summary>
+        /// How long the host waits for a dropped client to reconnect before ending the match.
+        /// </summary>
+        public const float k_ReconnectWaitSeconds = 30f;
+
+        internal const string k_VoluntaryLeaveMessage = "BossRoomVoluntaryLeave";
+        internal const string k_MatchPausedMessage = "BossRoomMatchPaused";
+        internal const string k_MatchResumedMessage = "BossRoomMatchResumed";
+
         public int MaxConnectedPlayers = k_MaxPlayers;
+
+        /// <summary>
+        /// True while the match is paused because a client lost connection.
+        /// </summary>
+        public bool IsMatchPaused { get; private set; }
+
+        /// <summary>
+        /// Pauses or resumes local gameplay. Uses time scale so combat, AI, and timers freeze together.
+        /// </summary>
+        public void SetMatchPaused(bool paused)
+        {
+            IsMatchPaused = paused;
+            Time.timeScale = paused ? 0f : 1f;
+        }
 
         /// <summary>
         /// When true, connection approval refuses new players so matchmaking cannot add anyone mid-game.

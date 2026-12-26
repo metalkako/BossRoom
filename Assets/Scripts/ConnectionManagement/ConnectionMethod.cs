@@ -140,10 +140,16 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public override async Task<(bool success, bool shouldTryAgain)> SetupClientReconnectionAsync()
         {
-            if (m_MultiplayerServicesFacade.CurrentUnitySession == null)
+            var availability = await m_MultiplayerServicesFacade.CheckHostAvailabilityAsync();
+            if (availability == HostAvailability.Gone)
             {
-                Debug.Log("Session does not exist anymore, stopping reconnection attempts.");
+                Debug.Log("Host is gone, stopping reconnection attempts.");
                 return (false, false);
+            }
+
+            if (m_ConnectionManager.NetworkManager != null && m_ConnectionManager.NetworkManager.IsConnectedClient)
+            {
+                return (true, true);
             }
 
             // When using Session with Relay, if a user is disconnected from the Relay server, the server will notify the
@@ -154,7 +160,13 @@ namespace Unity.BossRoom.ConnectionManagement
             var session = await m_MultiplayerServicesFacade.ReconnectToSessionAsync();
             var success = session != null;
             Debug.Log(success ? "Successfully reconnected to Session." : "Failed to reconnect to Session.");
-            return (success, true); // return a success if reconnecting to session returns a session
+            if (success)
+            {
+                return (true, true);
+            }
+
+            var shouldTryAgain = !MultiplayerServicesFacade.IsHostGoneError(m_MultiplayerServicesFacade.LastSessionError);
+            return (false, shouldTryAgain);
         }
 
         public override void SetupHostConnection()

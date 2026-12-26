@@ -10,6 +10,16 @@ using VContainer.Unity;
 namespace Unity.BossRoom.UnityServices.Sessions
 {
     /// <summary>
+    /// Result of checking whether the session host is still available after an unexpected disconnect.
+    /// </summary>
+    public enum HostAvailability
+    {
+        Unknown,
+        Alive,
+        Gone
+    }
+
+    /// <summary>
     /// An abstraction layer between the direct calls into the Multiplayer Services SDK and the outcomes you actually want.
     /// </summary>
     public class MultiplayerServicesFacade : IDisposable, IStartable
@@ -36,6 +46,11 @@ namespace Unity.BossRoom.UnityServices.Sessions
         RateLimitCooldown m_RateLimitHost;
 
         public ISession CurrentUnitySession { get; private set; }
+
+        /// <summary>
+        /// Last session error from a reconnect or host-availability check. Used to tell a host drop from a local network blip.
+        /// </summary>
+        public SessionError LastSessionError { get; private set; }
 
         bool m_IsTracking;
 
@@ -356,16 +371,145 @@ namespace Unity.BossRoom.UnityServices.Sessions
 
         public async Task<ISession> ReconnectToSessionAsync()
         {
+            LastSessionError = SessionError.None;
+            var sessionId = CurrentUnitySession != null ? CurrentUnitySession.Id : m_LocalSession.SessionID;
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                LastSessionError = SessionError.None;
+                return null;
+            }
+
             try
             {
-                return await m_MultiplayerServicesInterface.ReconnectToSession(m_LocalSession.SessionID);
+                var session = await m_MultiplayerServicesInterface.ReconnectToSession(sessionId);
+                if (session != null)
+                {
+                    SetRemoteSession(session);
+                }
+
+                return session;
             }
             catch (Exception e)
             {
+                LastSessionError = ExtractSessionError(e);
                 PublishError(e, true);
             }
 
             return null;
+        }
+
+        /// <summary>
+        /// Checks whether the listen-server host is still present after an unexpected NGO disconnect.
+        /// </summary>
+        public async Task<HostAvailability> CheckHostAvailabilityAsync()
+        {
+            var sessionId = CurrentUnitySession != null ? CurrentUnitySession.Id : m_LocalSession.SessionID;
+            if (string.IsNullOrEmpty(sessionId))
+            {
+                // Arcade / IP sessions have no Lobby host to query.
+                return HostAvailability.Unknown;
+            }
+
+            try
+            {
+                if (CurrentUnitySession != null)
+                {
+                    await CurrentUnitySession.RefreshAsync();
+                    if (IsSessionHostGone(CurrentUnitySession) || IsSessionNetworkStopped(CurrentUnitySession))
+                    {
+                        return HostAvailability.Gone;
+                    }
+
+                    // Lobby membership can lag behind a host crash. Reconnect the session network next.
+                    await CurrentUnitySession.ReconnectAsync();
+                    if (IsSessionHostGone(CurrentUnitySession) || IsSessionNetworkStopped(CurrentUnitySession))
+                    {
+                        return HostAvailability.Gone;
+                    }
+
+                    return HostAvailability.Alive;
+                }
+            }
+            catch (Exception e)
+            {
+                LastSessionError = ExtractSessionError(e);
+                if (IsHostGoneError(LastSessionError))
+                {
+                    return HostAvailability.Gone;
+                }
+            }
+
+            // No live session handle, or refresh/reconnect was inconclusive. Probe ReconnectToSessionAsync.
+            var reconnectedSession = await ReconnectToSessionAsync();
+            if (reconnectedSession == null)
+            {
+                return IsHostGoneError(LastSessionError) ? HostAvailability.Gone : HostAvailability.Unknown;
+            }
+
+            if (IsSessionHostGone(reconnectedSession) || IsSessionNetworkStopped(reconnectedSession))
+            {
+                return HostAvailability.Gone;
+            }
+
+            return HostAvailability.Alive;
+        }
+
+        public static bool IsHostGoneError(SessionError error)
+        {
+            return error is SessionError.SessionDeleted
+                or SessionError.SessionNotFound
+                or SessionError.AllocationNotFound
+                or SessionError.NetworkSetupFailed
+                or SessionError.NetworkManagerStartFailed
+                or SessionError.NetworkManagerNotInitialized
+                or SessionError.InvalidNetworkConfig;
+        }
+
+        static bool IsSessionHostGone(ISession session)
+        {
+            if (session == null)
+            {
+                return true;
+            }
+
+            if (session.State == SessionState.Deleted)
+            {
+                return true;
+            }
+
+            if (string.IsNullOrEmpty(session.Host))
+            {
+                return true;
+            }
+
+            return session.Players != null && !session.HasPlayer(session.Host);
+        }
+
+        static bool IsSessionNetworkStopped(ISession session)
+        {
+            return session?.Network != null &&
+                   session.Network.State is NetworkState.Stopped or NetworkState.Stopping;
+        }
+
+        static SessionError ExtractSessionError(Exception e)
+        {
+            if (e is SessionException sessionException)
+            {
+                return sessionException.Error;
+            }
+
+            if (e is AggregateException aggregateException)
+            {
+                foreach (var inner in aggregateException.InnerExceptions)
+                {
+                    if (inner is SessionException innerSessionException)
+                    {
+                        return innerSessionException.Error;
+                    }
+                }
+            }
+
+            return SessionError.Unknown;
         }
 
         /// <summary>

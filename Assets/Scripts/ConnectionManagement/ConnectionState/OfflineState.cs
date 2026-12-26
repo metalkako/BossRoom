@@ -7,7 +7,7 @@ using UnityEngine;
 using UnityEngine.SceneManagement;
 using VContainer;
 
-namespace UUnity.BossRoom.ConnectionManagement
+namespace Unity.BossRoom.ConnectionManagement
 {
     /// <summary>
     /// Connection state corresponding to when the NetworkManager is shut down. From this state we can transition to the
@@ -26,6 +26,7 @@ namespace UUnity.BossRoom.ConnectionManagement
 
         public override void Enter()
         {
+            m_ConnectionManager.SetMatchPaused(false);
             m_ConnectionManager.UnlockLobby();
             m_MultiplayerServicesFacade.EndTracking();
             m_ConnectionManager.NetworkManager.Shutdown();

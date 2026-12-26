@@ -176,6 +176,8 @@ namespace Unity.BossRoom.Gameplay.GameState
 
             networkCharSelection.IsSessionClosed.Value = true;
             m_ConnectionManager.LockLobby();
+            // Keep player session data from Play onward so a drop during the load into BossRoom can reconnect.
+            SessionManager<SessionPlayerData>.Instance.OnSessionStarted();
 
             await m_MultiplayerServicesFacade.TryLockSessionAsync();
 
@@ -273,13 +275,14 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         void SeatNewPlayer(ulong clientId)
         {
-            if (networkCharSelection.IsSessionClosed.Value || m_ConnectionManager.IsLobbyLocked)
+            SessionPlayerData? sessionPlayerData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(clientId);
+            var isReturningPlayer = sessionPlayerData.HasValue;
+            if ((networkCharSelection.IsSessionClosed.Value || m_ConnectionManager.IsLobbyLocked) && !isReturningPlayer)
             {
                 NetworkManager.Singleton.DisconnectClient(clientId);
                 return;
             }
 
-            SessionPlayerData? sessionPlayerData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(clientId);
             if (sessionPlayerData.HasValue)
             {
                 var playerData = sessionPlayerData.Value;

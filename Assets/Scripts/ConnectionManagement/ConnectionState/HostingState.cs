@@ -1,6 +1,9 @@
 using System;
+using System.Collections;
+using System.Collections.Generic;
 using Unity.BossRoom.Infrastructure;
 using Unity.BossRoom.UnityServices.Sessions;
+using Unity.Collections;
 using Unity.Multiplayer.Samples.BossRoom;
 using Unity.Multiplayer.Samples.Utilities;
 using Unity.Netcode;
@@ -19,12 +22,24 @@ namespace Unity.BossRoom.ConnectionManagement
         MultiplayerServicesFacade m_MultiplayerServicesFacade;
         [Inject]
         IPublisher<ConnectionEventMessage> m_ConnectionEventPublisher;
+        [Inject]
+        IPublisher<ReconnectMessage> m_ReconnectMessagePublisher;
 
         // used in ApprovalCheck. This is intended as a bit of light protection against DOS attacks that rely on sending silly big buffers of garbage.
         const int k_MaxConnectPayload = 1024;
 
+        readonly HashSet<ulong> m_VoluntaryLeaveClientIds = new HashSet<ulong>();
+        readonly Dictionary<string, Coroutine> m_ReconnectWaitCoroutines = new Dictionary<string, Coroutine>();
+        bool m_EndingMatch;
+        bool m_LeaveHandlerRegistered;
+
         public override void Enter()
         {
+            m_EndingMatch = false;
+            m_VoluntaryLeaveClientIds.Clear();
+            m_ReconnectWaitCoroutines.Clear();
+            m_ConnectionManager.SetMatchPaused(false);
+
             //The "BossRoom" server always advances to CharSelect immediately on start. Different games
             //may do this differently.
             SceneLoaderWrapper.Instance.LoadScene("CharSelect", useNetworkSceneManager: true);
@@ -33,10 +48,16 @@ namespace Unity.BossRoom.ConnectionManagement
             {
                 m_MultiplayerServicesFacade.BeginTracking();
             }
+
+            RegisterVoluntaryLeaveHandler();
         }
 
         public override void Exit()
         {
+            UnregisterVoluntaryLeaveHandler();
+            CancelAllReconnectWaits();
+            m_VoluntaryLeaveClientIds.Clear();
+            m_ConnectionManager.SetMatchPaused(false);
             SessionManager<SessionPlayerData>.Instance.OnServerEnded();
         }
 
@@ -53,45 +74,96 @@ namespace Unity.BossRoom.ConnectionManagement
                 Debug.LogError($"No player data associated with client {clientId}");
                 var reason = JsonUtility.ToJson(ConnectStatus.GenericDisconnect);
                 m_ConnectionManager.NetworkManager.DisconnectClient(clientId, reason);
+                return;
             }
 
+            var playerId = SessionManager<SessionPlayerData>.Instance.GetPlayerId(clientId);
+            if (!string.IsNullOrEmpty(playerId) && m_ReconnectWaitCoroutines.ContainsKey(playerId))
+            {
+                CancelReconnectWait(playerId);
+                if (m_ReconnectWaitCoroutines.Count == 0)
+                {
+                    ResumeMatch();
+                }
+                else
+                {
+                    m_ConnectionManager.StartCoroutine(SendPauseStateNextFrame(clientId));
+                }
+            }
+            else if (m_ConnectionManager.IsMatchPaused)
+            {
+                m_ConnectionManager.StartCoroutine(SendPauseStateNextFrame(clientId));
+            }
+        }
+
+        IEnumerator SendPauseStateNextFrame(ulong clientId)
+        {
+            // Wait until the reconnecting client has entered ClientConnected and registered pause handlers.
+            yield return null;
+            if (!m_EndingMatch && m_ConnectionManager.IsMatchPaused &&
+                m_ConnectionManager.NetworkManager.ConnectedClients.ContainsKey(clientId))
+            {
+                SendPauseStateToClient(clientId, paused: true);
+            }
         }
 
         public override void OnClientDisconnect(ulong clientId)
         {
-            if (clientId != m_ConnectionManager.NetworkManager.LocalClientId)
+            if (m_EndingMatch)
             {
-                var playerId = SessionManager<SessionPlayerData>.Instance.GetPlayerId(clientId);
-                if (playerId != null)
+                return;
+            }
+
+            if (clientId == m_ConnectionManager.NetworkManager.LocalClientId)
+            {
+                return;
+            }
+
+            var playerId = SessionManager<SessionPlayerData>.Instance.GetPlayerId(clientId);
+            var voluntaryLeave = m_VoluntaryLeaveClientIds.Remove(clientId);
+            SessionPlayerData? sessionData = null;
+            if (playerId != null)
+            {
+                sessionData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(playerId);
+                if (sessionData.HasValue && voluntaryLeave)
                 {
-                    var sessionData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(playerId);
-                    if (sessionData.HasValue)
-                    {
-                        m_ConnectionEventPublisher.Publish(new ConnectionEventMessage() { ConnectStatus = ConnectStatus.GenericDisconnect, PlayerName = sessionData.Value.PlayerName });
-                    }
-                    SessionManager<SessionPlayerData>.Instance.DisconnectClient(clientId);
+                    m_ConnectionEventPublisher.Publish(new ConnectionEventMessage() { ConnectStatus = ConnectStatus.GenericDisconnect, PlayerName = sessionData.Value.PlayerName });
                 }
+            }
+
+            SessionManager<SessionPlayerData>.Instance.DisconnectClient(clientId);
+
+            if (voluntaryLeave)
+            {
+                EndMatchAndReturnToMenu(ConnectStatus.HostEndedSession);
+                return;
+            }
+
+            // Connection drop: pause the match and wait for this player to reconnect.
+            if (!string.IsNullOrEmpty(playerId))
+            {
+                BeginReconnectWait(playerId);
+            }
+            else
+            {
+                EndMatchAndReturnToMenu(ConnectStatus.GenericDisconnect);
             }
         }
 
         public override void OnUserRequestedShutdown()
         {
-            var reason = JsonUtility.ToJson(ConnectStatus.HostEndedSession);
-            for (var i = m_ConnectionManager.NetworkManager.ConnectedClientsIds.Count - 1; i >= 0; i--)
-            {
-                var id = m_ConnectionManager.NetworkManager.ConnectedClientsIds[i];
-                if (id != m_ConnectionManager.NetworkManager.LocalClientId)
-                {
-                    m_ConnectionManager.NetworkManager.DisconnectClient(id, reason);
-                }
-            }
-            m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+            EndMatchAndReturnToMenu(ConnectStatus.HostEndedSession);
         }
 
         public override void OnServerStopped()
         {
             m_ConnectStatusPublisher.Publish(ConnectStatus.GenericDisconnect);
             m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+        }
+
+        public override void OnTransportFailure()
+        {
+            EndMatchAndReturnToMenu(ConnectStatus.GenericDisconnect);
         }
 
         /// <summary>
@@ -147,12 +219,14 @@ namespace Unity.BossRoom.ConnectionManagement
 
         ConnectStatus GetConnectStatus(ConnectionPayload connectionPayload)
         {
-            if (m_ConnectionManager.IsLobbyLocked)
+            var isReconnect = IsDisconnectedSessionPlayer(connectionPayload.playerId);
+
+            if (m_ConnectionManager.IsLobbyLocked && !isReconnect)
             {
                 return ConnectStatus.ServerFull;
             }
 
-            if (m_ConnectionManager.NetworkManager.ConnectedClientsIds.Count >= m_ConnectionManager.MaxConnectedPlayers)
+            if (!isReconnect && m_ConnectionManager.NetworkManager.ConnectedClientsIds.Count >= m_ConnectionManager.MaxConnectedPlayers)
             {
                 return ConnectStatus.ServerFull;
             }
@@ -164,6 +238,167 @@ namespace Unity.BossRoom.ConnectionManagement
 
             return SessionManager<SessionPlayerData>.Instance.IsDuplicateConnection(connectionPayload.playerId) ?
                 ConnectStatus.LoggedInAgain : ConnectStatus.Success;
+        }
+
+        static bool IsDisconnectedSessionPlayer(string playerId)
+        {
+            if (string.IsNullOrEmpty(playerId))
+            {
+                return false;
+            }
+
+            var playerData = SessionManager<SessionPlayerData>.Instance.GetPlayerData(playerId);
+            return playerData != null && !playerData.Value.IsConnected;
+        }
+
+        void BeginReconnectWait(string playerId)
+        {
+            if (m_ReconnectWaitCoroutines.ContainsKey(playerId))
+            {
+                return;
+            }
+
+            PauseMatch();
+            m_ReconnectWaitCoroutines[playerId] = m_ConnectionManager.StartCoroutine(ReconnectTimeoutCoroutine(playerId));
+        }
+
+        IEnumerator ReconnectTimeoutCoroutine(string playerId)
+        {
+            yield return new WaitForSecondsRealtime(ConnectionManager.k_ReconnectWaitSeconds);
+
+            m_ReconnectWaitCoroutines.Remove(playerId);
+            if (!m_EndingMatch)
+            {
+                EndMatchAndReturnToMenu(ConnectStatus.GenericDisconnect);
+            }
+        }
+
+        void CancelReconnectWait(string playerId)
+        {
+            if (m_ReconnectWaitCoroutines.TryGetValue(playerId, out var coroutine))
+            {
+                if (coroutine != null)
+                {
+                    m_ConnectionManager.StopCoroutine(coroutine);
+                }
+
+                m_ReconnectWaitCoroutines.Remove(playerId);
+            }
+        }
+
+        void CancelAllReconnectWaits()
+        {
+            foreach (var coroutine in m_ReconnectWaitCoroutines.Values)
+            {
+                if (coroutine != null)
+                {
+                    m_ConnectionManager.StopCoroutine(coroutine);
+                }
+            }
+
+            m_ReconnectWaitCoroutines.Clear();
+        }
+
+        void PauseMatch()
+        {
+            m_ConnectionManager.SetMatchPaused(true);
+            m_ConnectStatusPublisher.Publish(ConnectStatus.Reconnecting);
+            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(0, 1));
+            BroadcastPauseState(paused: true);
+        }
+
+        void ResumeMatch()
+        {
+            m_ConnectionManager.SetMatchPaused(false);
+            m_ReconnectMessagePublisher.Publish(new ReconnectMessage(1, 1));
+            BroadcastPauseState(paused: false);
+        }
+
+        void BroadcastPauseState(bool paused)
+        {
+            var messaging = m_ConnectionManager.NetworkManager.CustomMessagingManager;
+            if (messaging == null)
+            {
+                return;
+            }
+
+            var messageName = paused ? ConnectionManager.k_MatchPausedMessage : ConnectionManager.k_MatchResumedMessage;
+            using var writer = new FastBufferWriter(0, Allocator.Temp);
+            messaging.SendNamedMessageToAll(messageName, writer);
+        }
+
+        void SendPauseStateToClient(ulong clientId, bool paused)
+        {
+            var messaging = m_ConnectionManager.NetworkManager.CustomMessagingManager;
+            if (messaging == null)
+            {
+                return;
+            }
+
+            var messageName = paused ? ConnectionManager.k_MatchPausedMessage : ConnectionManager.k_MatchResumedMessage;
+            using var writer = new FastBufferWriter(0, Allocator.Temp);
+            messaging.SendNamedMessage(messageName, clientId, writer);
+        }
+
+        void EndMatchAndReturnToMenu(ConnectStatus clientReason)
+        {
+            if (m_EndingMatch)
+            {
+                return;
+            }
+
+            m_EndingMatch = true;
+            CancelAllReconnectWaits();
+            m_ConnectionManager.SetMatchPaused(false);
+
+            var reason = JsonUtility.ToJson(clientReason);
+            var networkManager = m_ConnectionManager.NetworkManager;
+            for (var i = networkManager.ConnectedClientsIds.Count - 1; i >= 0; i--)
+            {
+                var id = networkManager.ConnectedClientsIds[i];
+                if (id != networkManager.LocalClientId)
+                {
+                    networkManager.DisconnectClient(id, reason);
+                }
+            }
+
+            m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+        }
+
+        void RegisterVoluntaryLeaveHandler()
+        {
+            var messaging = m_ConnectionManager.NetworkManager.CustomMessagingManager;
+            if (messaging == null || m_LeaveHandlerRegistered)
+            {
+                return;
+            }
+
+            messaging.RegisterNamedMessageHandler(ConnectionManager.k_VoluntaryLeaveMessage, OnVoluntaryLeaveMessage);
+            m_LeaveHandlerRegistered = true;
+        }
+
+        void UnregisterVoluntaryLeaveHandler()
+        {
+            var messaging = m_ConnectionManager.NetworkManager != null
+                ? m_ConnectionManager.NetworkManager.CustomMessagingManager
+                : null;
+            if (messaging == null || !m_LeaveHandlerRegistered)
+            {
+                m_LeaveHandlerRegistered = false;
+                return;
+            }
+
+            messaging.UnregisterNamedMessageHandler(ConnectionManager.k_VoluntaryLeaveMessage);
+            m_LeaveHandlerRegistered = false;
+        }
+
+        void OnVoluntaryLeaveMessage(ulong senderClientId, FastBufferReader _)
+        {
+            m_VoluntaryLeaveClientIds.Add(senderClientId);
+            if (!m_EndingMatch)
+            {
+                EndMatchAndReturnToMenu(ConnectStatus.HostEndedSession);
+            }
         }
     }
 }

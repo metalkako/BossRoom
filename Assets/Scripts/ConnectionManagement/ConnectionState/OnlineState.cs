@@ -14,7 +14,7 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public override void OnTransportFailure()
         {
-            // This behaviour will be the same for every online state
+            // Host transport failure ends the session. Clients override this to attempt reconnection.
             m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
         }
     }
