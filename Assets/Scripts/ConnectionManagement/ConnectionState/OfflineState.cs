@@ -26,6 +26,7 @@ namespace UUnity.BossRoom.ConnectionManagement
 
         public override void Enter()
         {
+            m_ConnectionManager.UnlockLobby();
             m_MultiplayerServicesFacade.EndTracking();
             m_ConnectionManager.NetworkManager.Shutdown();
             if (SceneManager.GetActiveScene().name != k_MainMenuSceneName)

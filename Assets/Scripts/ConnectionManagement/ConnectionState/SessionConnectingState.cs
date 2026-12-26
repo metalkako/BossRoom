@@ -22,6 +22,7 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public override void Enter()
         {
+            m_ConnectionManager.UnlockLobby();
             m_ConnectionMethod?.SetupHostConnection();
         }
 

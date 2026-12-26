@@ -37,7 +37,7 @@ namespace Unity.BossRoom.UnityServices.Sessions
             var sessionOptions = new SessionOptions
             {
                 Name = sessionName,
-                MaxPlayers = maxPlayers,
+                MaxPlayers = Math.Min(maxPlayers, k_MaxPlayers),
                 IsPrivate = isPrivate,
                 IsLocked = false,
                 PlayerProperties = playerProperties,
@@ -45,6 +45,18 @@ namespace Unity.BossRoom.UnityServices.Sessions
             }.WithRelayNetwork();
 
             return await MultiplayerService.Instance.CreateSessionAsync(sessionOptions);
+        }
+
+        public async Task LockSessionAsync(ISession session)
+        {
+            if (session == null || !session.IsHost)
+            {
+                return;
+            }
+
+            var hostSession = session.AsHost();
+            hostSession.IsLocked = true;
+            await hostSession.SavePropertiesAsync();
         }
 
         public async Task<ISession> JoinSessionByCode(string sessionCode, Dictionary<string, PlayerProperty> localUserData)

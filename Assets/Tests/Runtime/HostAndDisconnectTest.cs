@@ -21,7 +21,7 @@ namespace Unity.BossRoom.Tests.Runtime
 
         const string k_BossRoomSceneName = "BossRoom";
 
-        static int[] s_PlayerIndices = new int[] { 0, 1, 2, 3, 4, 5, 6, 7 };
+        static int[] s_PlayerIndices = new int[] { 0, 1, 2, 3 };
 
         NetworkManager m_NetworkManager;
 
@@ -65,6 +65,23 @@ namespace Unity.BossRoom.Tests.Runtime
 
             // hit ready
             ClientCharSelectState.Instance.OnPlayerClickedReady();
+
+            // Arcade shows Play once the local player is ready; the host starts the match
+            float waitUntil = Time.realtimeSinceStartup + 5f;
+            GameObject playButton = null;
+            while (Time.realtimeSinceStartup < waitUntil)
+            {
+                playButton = GameObject.Find("Play Btn");
+                if (playButton != null && playButton.activeInHierarchy)
+                {
+                    break;
+                }
+
+                yield return null;
+            }
+
+            Assert.That(playButton != null && playButton.activeInHierarchy, "Play button did not appear after Arcade Ready.");
+            ClientCharSelectState.Instance.OnPlayerClickedPlay();
         }
 
         /// <summary>
@@ -129,7 +146,7 @@ namespace Unity.BossRoom.Tests.Runtime
             // CharSelect is loaded as soon as hosting is successful, validate it is loaded
             yield return WaitUntilCharacterIsSelectedAndReady(playerIndex);
 
-            // selecting ready as host with no other party members will load BossRoom scene; validate it is loaded
+            // pressing Play as the Arcade host after choosing a character loads BossRoom; validate it is loaded
             yield return WaitUntilBossRoomSceneIsLoaded();
 
             // Netcode TODO: the line below prevents a NullReferenceException on NetworkSceneManager.OnSceneLoaded
