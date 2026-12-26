@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using Unity.BossRoom.Infrastructure;
+using Unity.BossRoom.UnityServices.Sessions;
 using UnityEngine;
 using VContainer;
 
@@ -15,6 +16,8 @@ namespace Unity.BossRoom.ConnectionManagement
     {
         [Inject]
         IPublisher<ReconnectMessage> m_ReconnectMessagePublisher;
+        [Inject]
+        MultiplayerServicesFacade m_MultiplayerServicesFacade;
 
         Coroutine m_ReconnectCoroutine;
         float m_ReconnectDeadline;
@@ -152,6 +155,7 @@ namespace Unity.BossRoom.ConnectionManagement
             {
                 // If this fails, the OnClientDisconnect callback will be invoked by Netcode
                 ConnectClientAsync();
+                yield return WaitForReconnectOrHostLoss();
             }
             else if (!reconnectingSetupTask.Result.shouldTryAgain)
             {
@@ -162,6 +166,39 @@ namespace Unity.BossRoom.ConnectionManagement
             {
                 OnClientDisconnect(0);
             }
+        }
+
+        IEnumerator WaitForReconnectOrHostLoss()
+        {
+            const float k_HostLossWatchSeconds = 8f;
+            var watchDeadline = Time.realtimeSinceStartup + k_HostLossWatchSeconds;
+
+            while (HasReconnectTimeLeft() && Time.realtimeSinceStartup < watchDeadline)
+            {
+                if (m_ConnectionManager.NetworkManager.IsConnectedClient)
+                {
+                    yield break;
+                }
+
+                yield return null;
+            }
+
+            if (m_ConnectionManager.NetworkManager.IsConnectedClient)
+            {
+                yield break;
+            }
+
+            var availabilityTask = m_MultiplayerServicesFacade.CheckHostAvailabilityAsync();
+            yield return new WaitUntil(() => availabilityTask.IsCompleted);
+
+            if (!availabilityTask.IsFaulted && availabilityTask.Result == HostAvailability.Gone)
+            {
+                GiveUpReconnecting(ConnectStatus.GenericDisconnect);
+                yield break;
+            }
+
+            // Host still looks alive, so keep retrying until the 30s client-drop window ends.
+            OnClientDisconnect(0);
         }
 
         void RestartReconnectCoroutine()

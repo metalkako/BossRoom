@@ -22,6 +22,7 @@ namespace Unity.BossRoom.ConnectionManagement
 
         bool m_PauseHandlersRegistered;
         Coroutine m_LeaveCoroutine;
+        Coroutine m_DiagnoseDisconnectCoroutine;
 
         public override void Enter()
         {
@@ -41,6 +42,12 @@ namespace Unity.BossRoom.ConnectionManagement
                 m_LeaveCoroutine = null;
             }
 
+            if (m_DiagnoseDisconnectCoroutine != null)
+            {
+                m_ConnectionManager.StopCoroutine(m_DiagnoseDisconnectCoroutine);
+                m_DiagnoseDisconnectCoroutine = null;
+            }
+
             UnregisterPauseHandlers();
         }
 
@@ -56,9 +63,8 @@ namespace Unity.BossRoom.ConnectionManagement
 
             if (string.IsNullOrEmpty(disconnectReason))
             {
-                // This client lost the connection. The host stays up and waits for ReconnectToSessionAsync.
-                m_ConnectStatusPublisher.Publish(ConnectStatus.Reconnecting);
-                m_ConnectionManager.ChangeState(m_ConnectionManager.m_ClientReconnecting);
+                // Empty reason can mean this client dropped or the host crashed without a shutdown notice.
+                StartDiagnoseUnexpectedDisconnect();
             }
             else
             {
@@ -80,6 +86,35 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public override void OnTransportFailure()
         {
+            StartDiagnoseUnexpectedDisconnect();
+        }
+
+        void StartDiagnoseUnexpectedDisconnect()
+        {
+            if (m_DiagnoseDisconnectCoroutine != null)
+            {
+                return;
+            }
+
+            m_DiagnoseDisconnectCoroutine = m_ConnectionManager.StartCoroutine(DiagnoseUnexpectedDisconnectCoroutine());
+        }
+
+        IEnumerator DiagnoseUnexpectedDisconnectCoroutine()
+        {
+            var availabilityTask = m_MultiplayerServicesFacade.CheckHostAvailabilityAsync();
+            yield return new WaitUntil(() => availabilityTask.IsCompleted);
+
+            m_DiagnoseDisconnectCoroutine = null;
+
+            var hostGone = !availabilityTask.IsFaulted && availabilityTask.Result == HostAvailability.Gone;
+            if (hostGone)
+            {
+                m_ConnectStatusPublisher.Publish(ConnectStatus.GenericDisconnect);
+                m_ConnectionManager.ChangeState(m_ConnectionManager.m_Offline);
+                yield break;
+            }
+
+            // Host still looks alive, or this is an Arcade/IP session: treat it as a client drop and wait to reconnect.
             m_ConnectStatusPublisher.Publish(ConnectStatus.Reconnecting);
             m_ConnectionManager.ChangeState(m_ConnectionManager.m_ClientReconnecting);
         }

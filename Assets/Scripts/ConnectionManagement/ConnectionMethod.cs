@@ -140,9 +140,10 @@ namespace Unity.BossRoom.ConnectionManagement
 
         public override async Task<(bool success, bool shouldTryAgain)> SetupClientReconnectionAsync()
         {
-            if (m_MultiplayerServicesFacade.CurrentUnitySession == null)
+            var availability = await m_MultiplayerServicesFacade.CheckHostAvailabilityAsync();
+            if (availability == HostAvailability.Gone)
             {
-                Debug.Log("Session does not exist anymore, stopping reconnection attempts.");
+                Debug.Log("Host is gone, stopping reconnection attempts.");
                 return (false, false);
             }
 
@@ -159,8 +160,7 @@ namespace Unity.BossRoom.ConnectionManagement
                 return (true, true);
             }
 
-            // If the session is gone, the host dropped or the match ended. Do not keep retrying.
-            var shouldTryAgain = m_MultiplayerServicesFacade.CurrentUnitySession != null;
+            var shouldTryAgain = !MultiplayerServicesFacade.IsHostGoneError(m_MultiplayerServicesFacade.LastSessionError);
             return (false, shouldTryAgain);
         }
 
