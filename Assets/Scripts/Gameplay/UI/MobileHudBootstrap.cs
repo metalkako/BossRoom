@@ -211,11 +211,6 @@ namespace Unity.BossRoom.Gameplay.UI
 
         static void HideDebugOverlays()
         {
-            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.Android)
-            {
-                return;
-            }
-
             if (NetworkOverlay.Instance != null)
             {
                 NetworkOverlay.Instance.gameObject.SetActive(false);

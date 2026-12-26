@@ -26,6 +26,7 @@ namespace Unity.BossRoom.Gameplay.GameState
 
         const string k_MultiplayerLabel = "Multiplayer";
         const string k_SearchingLabel = "Buscando partida...";
+        const string k_SearchFailedLabel = "No se pudo buscar partida";
 
         [SerializeField]
         NameGenerationData m_NameGenerationData;
@@ -102,12 +103,45 @@ namespace Unity.BossRoom.Gameplay.GameState
                     m_ArcadeButton = button;
                     button.gameObject.SetActive(true);
                     button.interactable = true;
+                    BindClickIfUnbound(button, OnArcadeClicked, nameof(OnArcadeClicked));
+                }
+                else if (button.gameObject.name == "Multiplayer Button")
+                {
+                    if (!m_SessionButton)
+                    {
+                        m_SessionButton = button;
+                        m_MultiplayerButtonLabel = button.GetComponentInChildren<TextMeshProUGUI>(true);
+                    }
+
+                    button.gameObject.SetActive(true);
+                    button.interactable = true;
+                    BindClickIfUnbound(button, OnMultiplayerClicked, nameof(OnMultiplayerClicked));
                 }
                 else if (button.gameObject.name == "Profile Button")
                 {
                     button.gameObject.SetActive(false);
                 }
             }
+
+            if (m_SessionButton)
+            {
+                BindClickIfUnbound(m_SessionButton, OnMultiplayerClicked, nameof(OnMultiplayerClicked));
+            }
+        }
+
+        void BindClickIfUnbound(Button button, UnityEngine.Events.UnityAction action, string methodName)
+        {
+            for (int i = 0; i < button.onClick.GetPersistentEventCount(); i++)
+            {
+                if (button.onClick.GetPersistentTarget(i) == this &&
+                    button.onClick.GetPersistentMethodName(i) == methodName)
+                {
+                    return;
+                }
+            }
+
+            button.onClick.RemoveListener(action);
+            button.onClick.AddListener(action);
         }
 
         protected override void OnDestroy()
@@ -173,7 +207,13 @@ namespace Unity.BossRoom.Gameplay.GameState
                 var signedIn = await SignInAnonymouslyForMultiplayer();
                 if (!signedIn)
                 {
-                    SetBusy(false);
+                    ShowMultiplayerFailure();
+                    return;
+                }
+
+                if (!m_SessionUIMediator)
+                {
+                    ShowMultiplayerFailure();
                     return;
                 }
 
@@ -181,7 +221,7 @@ namespace Unity.BossRoom.Gameplay.GameState
             }
             catch (Exception)
             {
-                SetBusy(false);
+                ShowMultiplayerFailure();
             }
         }
 
@@ -285,8 +325,14 @@ namespace Unity.BossRoom.Gameplay.GameState
         {
             if (!succeeded)
             {
-                SetBusy(false);
+                ShowMultiplayerFailure();
             }
+        }
+
+        void ShowMultiplayerFailure()
+        {
+            SetBusy(false);
+            SetMultiplayerLabel(k_SearchFailedLabel);
         }
     }
 }

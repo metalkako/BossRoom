@@ -60,12 +60,10 @@ namespace Unity.BossRoom.Utils
 
         void Awake()
         {
-#if UNITY_EDITOR || DEVELOPMENT_BUILD
-            InitializeUI();
-#endif
-
-            // Hide UI until ready
+            // Leftover Boss Room debug screen. Arcade and Multiplayer should go to
+            // character select without it.
             Hide();
+            gameObject.SetActive(false);
         }
 
         public void Hide()
@@ -98,10 +96,7 @@ namespace Unity.BossRoom.Utils
 
         void OnNetworkManagerStarted()
         {
-            if (m_NetworkSimulator.IsAvailable)
-            {
-                Show();
-            }
+            Hide();
         }
 
         void OnPresetChanged(int optionIndex)
@@ -170,14 +165,7 @@ namespace Unity.BossRoom.Utils
 
         void ToggleVisibility()
         {
-            if (m_Shown)
-            {
-                Hide();
-            }
-            else
-            {
-                Show();
-            }
+            Hide();
         }
 
         void InitializeUI()
