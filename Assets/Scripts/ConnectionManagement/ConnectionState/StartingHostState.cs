@@ -78,6 +78,11 @@ namespace Unity.BossRoom.ConnectionManagement
                         StartHostFailed();
                     }
                 }
+                else if (m_ConnectionManager.NetworkManager.IsServer)
+                {
+                    // Session matchmaking with Relay can start NGO before this state is entered.
+                    OnServerStarted();
+                }
             }
             catch (Exception)
             {

@@ -1,14 +1,12 @@
 using System;
 using System.Collections;
 using Unity.BossRoom.Gameplay.GameState;
-using Unity.BossRoom.Gameplay.UI;
 using NUnit.Framework;
 using Unity.Multiplayer.Samples.Utilities;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.SceneManagement;
 using UnityEngine.TestTools;
-using VContainer;
 using Object = UnityEngine.Object;
 
 namespace Unity.BossRoom.Tests.Runtime
@@ -107,7 +105,7 @@ namespace Unity.BossRoom.Tests.Runtime
 
         /// <summary>
         /// Smoke test to validating hosting inside Boss Room. The test will load the project's bootstrap scene,
-        /// Startup, and commence the game IP flow as a host, pick and confirm a parametrized character, and jump into
+        /// Startup, and commence the Arcade flow as a local host, pick and confirm a parametrized character, and jump into
         /// the BossRoom scene, where the test will disconnect the host.
         /// </summary>
         [UnityTest]
@@ -119,21 +117,8 @@ namespace Unity.BossRoom.Tests.Runtime
 
             Assert.That(clientMainMenuState != null, $"{nameof(clientMainMenuState)} component not found!");
 
-            var container = clientMainMenuState.Container;
-            var ipUIMediator = container.Resolve<IPUIMediator>();
-
-            Assert.That(ipUIMediator != null, $"{nameof(IPUIMediator)} component not found!");
-
-            var ipHostingUI = ipUIMediator.IPHostingUI;
-            Assert.That(ipHostingUI != null, $"{nameof(IPHostingUI)} component not found!");
-
-            // select "DIRECT IP" button
-            clientMainMenuState.OnDirectIPClicked();
-
-            yield return null;
-
-            // select the "HOST" button
-            ipHostingUI.OnCreateClick();
+            // select Arcade to start a local listen-server host
+            clientMainMenuState.OnArcadeClicked();
 
             // confirming hosting will initialize the hosting process; next frame the results will be ready
             yield return null;

@@ -68,6 +68,11 @@ namespace Unity.BossRoom.ConnectionManagement
                         throw new Exception("NetworkManager StartClient failed");
                     }
                 }
+                else if (m_ConnectionManager.NetworkManager.IsConnectedClient)
+                {
+                    // Session matchmaking with Relay can connect NGO before this state is entered.
+                    OnClientConnected(m_ConnectionManager.NetworkManager.LocalClientId);
+                }
             }
             catch (Exception e)
             {

@@ -42,7 +42,9 @@ namespace Unity.BossRoom.Gameplay.UI
         ISubscriber<ConnectStatus> m_ConnectStatusSubscriber;
 
         const string k_DefaultSessionName = "no-name";
-        const int k_MaxPlayers = 8;
+        const int k_MaxPlayers = 4;
+
+        public event Action<bool> MatchmakingFinished;
 
         ISession m_Session;
 
@@ -71,9 +73,10 @@ namespace Unity.BossRoom.Gameplay.UI
 
         void OnConnectStatus(ConnectStatus status)
         {
-            if (status is ConnectStatus.GenericDisconnect or ConnectStatus.StartClientFailed)
+            if (status is ConnectStatus.GenericDisconnect or ConnectStatus.StartClientFailed or ConnectStatus.StartHostFailed)
             {
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
             }
         }
 
@@ -98,10 +101,11 @@ namespace Unity.BossRoom.Gameplay.UI
             if (!playerIsAuthorized)
             {
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
                 return;
             }
 
-            m_ConnectionManager.StartHostSession(m_LocalUser.DisplayName);
+            m_ConnectionManager.BeginRelayMatchmaking(m_LocalUser.DisplayName);
 
             var result = await m_MultiplayerServicesFacade.TryCreateSessionAsync(sessionName, k_MaxPlayers, isPrivate);
 
@@ -145,10 +149,11 @@ namespace Unity.BossRoom.Gameplay.UI
             if (!playerIsAuthorized)
             {
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
                 return;
             }
 
-            m_ConnectionManager.StartClientSession(m_LocalUser.DisplayName);
+            m_ConnectionManager.BeginRelayMatchmaking(m_LocalUser.DisplayName);
 
             var result = await m_MultiplayerServicesFacade.TryJoinSessionByCodeAsync(sessionCode);
 
@@ -164,10 +169,11 @@ namespace Unity.BossRoom.Gameplay.UI
             if (!playerIsAuthorized)
             {
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
                 return;
             }
 
-            m_ConnectionManager.StartClientSession(m_LocalUser.DisplayName);
+            m_ConnectionManager.BeginRelayMatchmaking(m_LocalUser.DisplayName);
 
             var result = await m_MultiplayerServicesFacade.TryJoinSessionByNameAsync(sessionInfo.Id);
 
@@ -183,10 +189,11 @@ namespace Unity.BossRoom.Gameplay.UI
             if (!playerIsAuthorized)
             {
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
                 return;
             }
 
-            m_ConnectionManager.StartHostSession(m_LocalUser.DisplayName);
+            m_ConnectionManager.BeginRelayMatchmaking(m_LocalUser.DisplayName);
 
             var result = await m_MultiplayerServicesFacade.TryQuickJoinSessionAsync();
 
@@ -203,75 +210,76 @@ namespace Unity.BossRoom.Gameplay.UI
             {
                 m_ConnectionManager.RequestShutdown();
                 UnblockUIAfterLoadingIsComplete();
+                MatchmakingFinished?.Invoke(false);
             }
         }
 
         void OnJoinedSession(ISession remoteSession)
         {
             m_MultiplayerServicesFacade.SetRemoteSession(remoteSession);
-
-            Debug.Log($"Joined session with ID: {m_LocalSession.SessionID}");
-
-            m_ConnectionManager.StartClientSession(m_LocalUser.DisplayName);
+            m_ConnectionManager.CompleteRelayMatchmaking(remoteSession.IsHost);
+            MatchmakingFinished?.Invoke(true);
         }
 
         //show/hide UI
 
         public void Show()
         {
-            m_CanvasGroup.alpha = 1f;
-            m_CanvasGroup.blocksRaycasts = true;
+            Hide();
         }
 
         public void Hide()
         {
-            m_CanvasGroup.alpha = 0f;
-            m_CanvasGroup.blocksRaycasts = false;
-            m_SessionCreationUI.Hide();
-            m_SessionJoiningUI.Hide();
+            if (m_CanvasGroup)
+            {
+                m_CanvasGroup.alpha = 0f;
+                m_CanvasGroup.interactable = false;
+                m_CanvasGroup.blocksRaycasts = false;
+            }
+
+            if (m_SessionCreationUI)
+            {
+                m_SessionCreationUI.Hide();
+            }
+
+            if (m_SessionJoiningUI)
+            {
+                m_SessionJoiningUI.Hide();
+            }
         }
 
         public void ToggleJoinSessionUI()
         {
-            m_SessionJoiningUI.Show();
-            m_SessionCreationUI.Hide();
-            m_JoinToggleHighlight.SetToColor(1);
-            m_JoinToggleTabBlocker.SetToColor(1);
-            m_CreateToggleHighlight.SetToColor(0);
-            m_CreateToggleTabBlocker.SetToColor(0);
+            Hide();
         }
 
         public void ToggleCreateSessionUI()
         {
-            m_SessionJoiningUI.Hide();
-            m_SessionCreationUI.Show();
-            m_JoinToggleHighlight.SetToColor(0);
-            m_JoinToggleTabBlocker.SetToColor(0);
-            m_CreateToggleHighlight.SetToColor(1);
-            m_CreateToggleTabBlocker.SetToColor(1);
+            Hide();
         }
 
         public void RegenerateName()
         {
+            if (m_NameGenerationData == null || m_LocalUser == null)
+            {
+                return;
+            }
+
             m_LocalUser.DisplayName = m_NameGenerationData.GenerateName();
-            m_PlayerNameLabel.text = m_LocalUser.DisplayName;
+            if (m_PlayerNameLabel)
+            {
+                m_PlayerNameLabel.text = m_LocalUser.DisplayName;
+            }
         }
 
         void BlockUIWhileLoadingIsInProgress()
         {
-            m_CanvasGroup.interactable = false;
-            m_LoadingSpinner.SetActive(true);
+            Hide();
         }
 
         void UnblockUIAfterLoadingIsComplete()
         {
-            // this callback can happen after we've already switched to a different scene
-            // in that case the canvas group would be null
-            if (m_CanvasGroup != null)
-            {
-                m_CanvasGroup.interactable = true;
-                m_LoadingSpinner.SetActive(false);
-            }
+            Hide();
         }
     }
 }
