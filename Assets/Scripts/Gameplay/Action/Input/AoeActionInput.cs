@@ -1,4 +1,5 @@
 using Unity.BossRoom.Gameplay.GameplayObjects;
+using Unity.BossRoom.Gameplay.UserInput;
 using UnityEngine;
 using UnityEngine.AI;
 using UnityEngine.InputSystem;
@@ -64,7 +65,7 @@ namespace Unity.BossRoom.Gameplay.Actions
             m_OutOfRangeVisualization.SetActive(!isInRange);
 
             // wait for the player to click down and then release the mouse button before actually taking the input
-            if (m_TargetAction.action.WasPressedThisFrame())
+            if (m_TargetAction.action.WasPressedThisFrame() && !MobilePointer.IsOverUI())
             {
                 m_ReceivedMouseDownEvent = true;
             }

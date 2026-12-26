@@ -38,6 +38,12 @@ namespace Unity.BossRoom.Gameplay.UserInput
 
         const float k_MaxNavMeshDistance = 1f;
 
+        const float k_StickDeadzone = 0.18f;
+
+        const float k_StickLookAhead = 2.4f;
+
+        NavMeshPath m_StickPath;
+
         RaycastHitComparer m_RaycastHitComparer;
 
         [SerializeField]
@@ -118,6 +124,12 @@ namespace Unity.BossRoom.Gameplay.UserInput
 
         bool m_MoveRequest;
 
+        bool m_StickMoveRequest;
+
+        bool m_StickWasActive;
+
+        Vector2 m_StickInput;
+
         Camera m_MainCamera;
 
         public event Action<Vector3> ClientMoveEvent;
@@ -143,6 +155,7 @@ namespace Unity.BossRoom.Gameplay.UserInput
         void Awake()
         {
             m_MainCamera = Camera.main;
+            m_StickPath = new NavMeshPath();
         }
 
         public override void OnNetworkSpawn()
@@ -288,12 +301,19 @@ namespace Unity.BossRoom.Gameplay.UserInput
 
             m_ActionRequestCount = 0;
 
-            if (EventSystem.current.currentSelectedGameObject != null)
+            if (m_StickMoveRequest)
+            {
+                m_StickMoveRequest = false;
+                if ((Time.time - m_LastSentMove) > k_MoveSendRateSeconds)
+                {
+                    SendStickMove();
+                }
+            }
+            else if (EventSystem.current != null && EventSystem.current.currentSelectedGameObject != null)
             {
                 return;
             }
-
-            if (m_MoveRequest)
+            else if (m_MoveRequest)
             {
                 m_MoveRequest = false;
                 if ((Time.time - m_LastSentMove) > k_MoveSendRateSeconds)
@@ -327,6 +347,93 @@ namespace Unity.BossRoom.Gameplay.UserInput
                         }
                     }
                 }
+            }
+        }
+
+        void SendStickMove()
+        {
+            if (m_MainCamera == null)
+            {
+                m_MainCamera = Camera.main;
+            }
+
+            if (m_MainCamera == null || m_PhysicsWrapper == null)
+            {
+                return;
+            }
+
+            var cameraTransform = m_MainCamera.transform;
+            var forward = cameraTransform.forward;
+            forward.y = 0f;
+            var right = cameraTransform.right;
+            right.y = 0f;
+            if (forward.sqrMagnitude < 0.001f || right.sqrMagnitude < 0.001f)
+            {
+                return;
+            }
+
+            forward.Normalize();
+            right.Normalize();
+
+            var direction = (forward * m_StickInput.y) + (right * m_StickInput.x);
+            if (direction.sqrMagnitude < 0.001f)
+            {
+                return;
+            }
+
+            direction.Normalize();
+
+            var origin = m_PhysicsWrapper.Transform.position;
+            if (!NavMesh.SamplePosition(origin, out var originHit, 1.5f, NavMesh.AllAreas))
+            {
+                return;
+            }
+
+            float maxLookAhead = k_StickLookAhead * Mathf.Clamp01(m_StickInput.magnitude);
+            for (int i = 0; i < 4; i++)
+            {
+                float lookAhead = maxLookAhead * (1f - (i * 0.25f));
+                if (lookAhead < 0.35f)
+                {
+                    break;
+                }
+
+                var candidate = originHit.position + (direction * lookAhead);
+                if (!NavMesh.SamplePosition(candidate, out var hit, 1.25f, NavMesh.AllAreas))
+                {
+                    continue;
+                }
+
+                if ((hit.position - originHit.position).sqrMagnitude < 0.04f)
+                {
+                    continue;
+                }
+
+                if (!NavMesh.CalculatePath(originHit.position, hit.position, NavMesh.AllAreas, m_StickPath) ||
+                    m_StickPath.status != NavMeshPathStatus.PathComplete ||
+                    m_StickPath.corners.Length < 2)
+                {
+                    continue;
+                }
+
+                m_LastSentMove = Time.time;
+                m_ServerCharacter.ServerSendCharacterInputRpc(hit.position);
+                ClientMoveEvent?.Invoke(hit.position);
+                return;
+            }
+        }
+
+        void SendStopMove()
+        {
+            if (m_PhysicsWrapper == null)
+            {
+                return;
+            }
+
+            var position = m_PhysicsWrapper.Transform.position;
+            if (NavMesh.SamplePosition(position, out var hit, 2f, NavMesh.AllAreas))
+            {
+                m_ServerCharacter.ServerSendCharacterInputRpc(hit.position);
             }
         }
 
@@ -574,10 +681,26 @@ namespace Unity.BossRoom.Gameplay.UserInput
 
         void Update()
         {
-            if (!EventSystem.current.IsPointerOverGameObject() && m_CurrentSkillInput == null)
+            m_StickInput = MobilePointer.ReadStick();
+            bool stickActive = m_StickInput.sqrMagnitude >= (k_StickDeadzone * k_StickDeadzone);
+
+            if (m_CurrentSkillInput == null)
             {
-                //IsPointerOverGameObject() is a simple way to determine if the mouse is over a UI element. If it is, we don't perform mouse input logic,
-                //to model the button "blocking" mouse clicks from falling through and interacting with the world.
+                if (stickActive)
+                {
+                    m_StickMoveRequest = true;
+                    m_StickWasActive = true;
+                }
+                else if (m_StickWasActive)
+                {
+                    m_StickWasActive = false;
+                    SendStopMove();
+                }
+            }
+
+            if (!MobilePointer.IsOverUI() && m_CurrentSkillInput == null)
+            {
+                // Skip world taps that land on UI so the joystick and action buttons keep exclusive control.
 
                 if (m_Skill1Action.action.WasPressedThisFrame())
                 {
@@ -587,10 +710,6 @@ namespace Unity.BossRoom.Gameplay.UserInput
                 if (m_TargetAction.action.WasPressedThisFrame())
                 {
                     RequestAction(GameDataSource.Instance.GeneralTargetActionPrototype.ActionID, SkillTriggerStyle.MouseClick);
-                }
-                else if (m_TargetAction.action.IsPressed())
-                {
-                    m_MoveRequest = true;
                 }
             }
         }

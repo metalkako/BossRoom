@@ -54,6 +54,11 @@ namespace Unity.BossRoom.Gameplay.GameState
             m_SessionButton.interactable = false;
             m_SessionUIMediator.Hide();
 
+            if ((Application.isMobilePlatform || string.IsNullOrEmpty(Application.cloudProjectId)) && m_SessionButton)
+            {
+                m_SessionButton.gameObject.SetActive(false);
+            }
+
             if (string.IsNullOrEmpty(Application.cloudProjectId))
             {
                 OnSignInFailed();
@@ -137,6 +142,16 @@ namespace Unity.BossRoom.Gameplay.GameState
             m_LocalSession.RemoveUser(m_LocalUser);
             m_LocalUser.ID = AuthenticationService.Instance.PlayerId;
             m_LocalSession.AddUser(m_LocalUser);
+        }
+
+        protected override void Start()
+        {
+            base.Start();
+
+            if (Application.isMobilePlatform || string.IsNullOrEmpty(Application.cloudProjectId))
+            {
+                OnDirectIPClicked();
+            }
         }
 
         public void OnStartClicked()
