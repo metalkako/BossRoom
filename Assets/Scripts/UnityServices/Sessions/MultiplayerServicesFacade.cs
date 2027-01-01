@@ -273,6 +273,11 @@ namespace Unity.BossRoom.UnityServices.Sessions
 
         void OnSessionChanged()
         {
+            if (CurrentUnitySession == null)
+            {
+                return;
+            }
+
             m_LocalSession.ApplyRemoteData(CurrentUnitySession);
 
             // as client, check if host is still in session

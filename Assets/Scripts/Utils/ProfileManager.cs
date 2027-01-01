@@ -89,7 +89,11 @@ namespace Unity.BossRoom.Utils
             // on the project's path. Truncating the first 30 characters of said GUID string suffices for uniqueness.
             return new Guid(hashedBytes).ToString("N")[..30];
 #else
-            return "";
+            // Player builds used to share the default empty profile. Give each
+            // install its own Authentication profile so a Mac player and a phone
+            // never reuse the same cached anonymous account.
+            var guid = ClientPrefs.GetGuid().Replace("-", "");
+            return guid.Length > 30 ? guid[..30] : guid;
 #endif
         }
 
