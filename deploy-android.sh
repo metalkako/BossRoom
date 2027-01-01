@@ -38,6 +38,23 @@ find_adb() {
 
 ADB="$(find_adb)"
 
+editor_is_open() {
+    if command -v unity >/dev/null 2>&1; then
+        unity status --project-path "$PROJECT" --format json 2>/dev/null | python3 -c '
+import json, sys
+project = sys.argv[1]
+try:
+    data = json.load(sys.stdin)
+except Exception:
+    sys.exit(1)
+instances = (data.get("data") or {}).get("instances") or []
+sys.exit(0 if any(item.get("projectPath") == project for item in instances) else 1)
+' "$PROJECT"
+        return
+    fi
+    pgrep -f "Unity.app/Contents/MacOS/Unity -projectpath ${PROJECT}" >/dev/null 2>&1
+}
+
 if [ ! -x "$UNITY_EDITOR" ]; then
     fail "Unity ${EDITOR_VERSION} was not found at ${UNITY_EDITOR}."
 fi
@@ -59,7 +76,11 @@ fi
 mkdir -p "${PROJECT}/Builds/Android" "${PROJECT}/Logs"
 
 echo "Building ${APK}"
-if command -v unity >/dev/null 2>&1; then
+if editor_is_open; then
+    command -v unity >/dev/null 2>&1 || fail "The Unity editor has this project open, and the unity CLI is not on PATH. The open editor can build only through that CLI."
+    # An open Editor accepts only the target and the output path.
+    unity build "$PROJECT" --target Android --output "$APK"
+elif command -v unity >/dev/null 2>&1; then
     unity build "$PROJECT" \
         --target Android \
         --execute-method AndroidDebugBuild.PerformBuild \
@@ -70,9 +91,6 @@ if command -v unity >/dev/null 2>&1; then
         --log-file "$LOG" \
         --no-provenance
 else
-    if pgrep -f "Unity.app/Contents/MacOS/Unity -projectpath ${PROJECT}" >/dev/null 2>&1; then
-        fail "The Unity editor already has this project open, and the unity CLI is not on PATH. Close the editor, or install the Unity CLI, then run this script again."
-    fi
     "$UNITY_EDITOR" \
         -batchmode \
         -nographics \
@@ -84,7 +102,7 @@ else
         -logFile "$LOG"
 fi
 
-[ -f "$APK" ] || fail "The Android build finished without writing ${APK}. See ${LOG}."
+[ -f "$APK" ] || fail "The Android build finished without writing ${APK}. See ${PROJECT}/Logs."
 
 echo "Copying ${APK} to ${SERIAL}"
 "$ADB" -s "$SERIAL" push "$APK" "$REMOTE_APK"
