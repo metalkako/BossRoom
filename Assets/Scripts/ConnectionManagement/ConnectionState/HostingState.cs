@@ -231,11 +231,8 @@ namespace Unity.BossRoom.ConnectionManagement
                 return ConnectStatus.ServerFull;
             }
 
-            if (connectionPayload.isDebug != Debug.isDebugBuild)
-            {
-                return ConnectStatus.IncompatibleBuildType;
-            }
-
+            // Editor and development players report Debug.isDebugBuild, while a
+            // release phone APK does not. Mixed Mac/phone tests must still join.
             return SessionManager<SessionPlayerData>.Instance.IsDuplicateConnection(connectionPayload.playerId) ?
                 ConnectStatus.LoggedInAgain : ConnectStatus.Success;
         }

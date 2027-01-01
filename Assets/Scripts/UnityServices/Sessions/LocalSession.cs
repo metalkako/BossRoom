@@ -170,6 +170,11 @@ namespace Unity.BossRoom.UnityServices.Sessions
 
         public void ApplyRemoteData(ISession session)
         {
+            if (session == null)
+            {
+                return;
+            }
+
             var info = new SessionData(); // Technically, this is largely redundant after the first assignment, but it won't do any harm to assign it again.
             info.SessionID = session.Id;
             info.SessionName = session.Name;

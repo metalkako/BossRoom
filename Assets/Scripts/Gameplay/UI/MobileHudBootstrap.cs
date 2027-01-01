@@ -211,11 +211,6 @@ namespace Unity.BossRoom.Gameplay.UI
 
         static void HideDebugOverlays()
         {
-            if (!Application.isMobilePlatform && Application.platform != RuntimePlatform.Android)
-            {
-                return;
-            }
-
             if (NetworkOverlay.Instance != null)
             {
                 NetworkOverlay.Instance.gameObject.SetActive(false);
@@ -230,8 +225,7 @@ namespace Unity.BossRoom.Gameplay.UI
                 }
 
                 var canvasName = canvas.gameObject.name;
-                if (canvasName.Contains("NetworkSimulator") ||
-                    canvasName.Contains("Debug Overlay") ||
+                if (canvasName.Contains("Debug Overlay") ||
                     canvasName.Contains("Cheats"))
                 {
                     canvas.gameObject.SetActive(false);
@@ -241,7 +235,6 @@ namespace Unity.BossRoom.Gameplay.UI
             var debugPanels = new[]
             {
                 "CheatsPopupPanel",
-                "NetworkSimulatorPopupPanel",
                 "Debug Overlay Canvas",
                 "Debug Overlay Canvas(Clone)"
             };
