@@ -76,10 +76,18 @@ fi
 mkdir -p "${PROJECT}/Builds/Android" "${PROJECT}/Logs"
 
 echo "Building ${APK}"
+rm -f "$APK"
 if editor_is_open; then
-    command -v unity >/dev/null 2>&1 || fail "The Unity editor has this project open, and the unity CLI is not on PATH. The open editor can build only through that CLI."
-    # An open Editor accepts only the target and the output path.
-    unity build "$PROJECT" --target Android --output "$APK"
+    command -v unity >/dev/null 2>&1 || fail "The Unity editor has this project open, and the unity CLI is not on PATH. Leave Unity open and install the Unity CLI, then run this script again."
+    # unity build cannot drive an open Editor for Android. The open Editor builds
+    # the APK through its Pipeline command and stays open.
+    unity command build run \
+        --project-path "$PROJECT" \
+        --target Android \
+        --output-path "$APK" \
+        --confirm true \
+        --wait \
+        --timeout 3600
 elif command -v unity >/dev/null 2>&1; then
     unity build "$PROJECT" \
         --target Android \
